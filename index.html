@@ -1,10 +1,11 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090806">
-  <meta name="description" content="The Monetary Archive — global financial data and historical perspective.">
+  <meta name="theme-color" content="#090704">
+  <meta name="description" content="The Monetary Archive — global markets, currencies and economic history.">
   <title>The Monetary Archive</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,327 +14,424 @@
 
   <link rel="stylesheet" href="styles.css">
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
-  <script src="https://cdn.jsdelivr.net/npm/globe.gl"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/globe.gl@2.41.12/dist/globe.gl.min.js" defer></script>
 
-  <script type="module" src="js/app.js"></script>
+  <script src="data.js" defer></script>
+  <script src="globe.js" defer></script>
+  <script src="script.js" defer></script>
 </head>
+
 <body>
-  <div class="app-shell">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-emblem"><span>M</span></div>
-        <div class="brand-title">THE<br>MONETARY<br>ARCHIVE</div>
-        <div class="brand-est">ESTABLISHED 1894</div>
+<div class="site-shell">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="crest">
+        <span class="crest-crown">♛</span>
+        <span class="crest-letter">M</span>
+        <span class="crest-wreath">❧</span>
       </div>
-
-      <nav class="navigation" aria-label="Main navigation">
-        <button class="nav-link active" data-page="overview"><span>♜</span>Overview</button>
-        <button class="nav-link" data-page="atlas"><span>◎</span>Global Atlas</button>
-        <button class="nav-link" data-page="currencies"><span>＄</span>Currencies</button>
-        <button class="nav-link" data-page="markets"><span>▥</span>Markets & Bitcoin</button>
-        <button class="nav-link" data-page="economy"><span>⌁</span>Economy</button>
-        <button class="nav-link" data-page="calculators"><span>▦</span>Calculators</button>
-        <button class="nav-link" data-page="history"><span>▤</span>Historical Records</button>
-        <button class="nav-link" data-page="exchanges"><span>⇄</span>Exchanges</button>
-      </nav>
-
-      <div class="sidebar-bottom">
-        <div class="archive-seal">
-          <span>GLOBAL FINANCIAL</span>
-          <span>REFERENCE ARCHIVE</span>
-          <small>REAL DATA · TIMELESS INSIGHTS</small>
-        </div>
-        <div class="connection-line">
-          <span class="connection-dot" id="connection-dot"></span>
-          <span id="connection-label">CONNECTING SOURCES</span>
-        </div>
-        <div class="last-updated" id="last-updated">Waiting for data…</div>
+      <div class="brand-name">
+        <span>THE</span>
+        <strong>MONETARY</strong>
+        <strong>ARCHIVE</strong>
       </div>
-    </aside>
+      <div class="brand-est">EST. 1894</div>
+    </div>
 
-    <main class="main-area">
-      <header class="ticker-bar">
-        <div class="ticker-track">
-          <div class="ticker-item">BITCOIN <strong id="ticker-btc">—</strong></div>
-          <div class="ticker-item">GOLD <strong id="ticker-gold">—</strong></div>
-          <div class="ticker-item">EUR/USD <strong id="ticker-eur">—</strong></div>
-          <div class="ticker-item">GBP/USD <strong id="ticker-gbp">—</strong></div>
+    <nav class="navigation" aria-label="Main navigation">
+      <button class="nav-button active" data-page="overview"><span>♜</span>Overview</button>
+      <button class="nav-button" data-page="atlas"><span>◎</span>Global Atlas</button>
+      <button class="nav-button" data-page="currencies"><span>＄</span>Currencies</button>
+      <button class="nav-button" data-page="markets"><span>▥</span>Markets &amp; Bitcoin</button>
+      <button class="nav-button" data-page="economy"><span>⌁</span>Economy</button>
+      <button class="nav-button" data-page="calculators"><span>▦</span>Calculators</button>
+      <button class="nav-button" data-page="history"><span>▤</span>Historical Records</button>
+      <button class="nav-button" data-page="exchanges"><span>⇄</span>Exchanges</button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="archive-seal">
+        <div>GLOBAL FINANCIAL</div>
+        <div>REFERENCE ARCHIVE</div>
+        <i></i>
+        <small>REAL DATA. TIMELESS INSIGHTS.</small>
+        <span class="seal-world">WORLD · FINANCE · HISTORY</span>
+      </div>
+      <div class="connection">
+        <span class="connection-dot" id="connection-dot"></span>
+        <div>
+          <strong id="connection-label">CONNECTING DATA FEEDS</strong>
+          <small id="connection-time">Waiting for sources…</small>
         </div>
-        <div class="header-tools">
-          <button class="header-button" id="search-button" aria-label="Search">⌕</button>
-          <button class="header-button" id="settings-button" aria-label="Settings">⚙</button>
-        </div>
-      </header>
+      </div>
+    </div>
+  </aside>
 
-      <div class="page-content">
-        <!-- OVERVIEW -->
-        <section class="page active" id="page-overview">
-          <div class="hero">
-            <div class="hero-globe" id="hero-globe"></div>
-            <div class="hero-shade"></div>
+  <main class="main-area">
+    <header class="topbar">
+      <div class="ticker" id="market-ticker">
+        <div class="ticker-item"><span>BITCOIN</span><strong id="ticker-btc">Loading…</strong><em id="ticker-btc-change">—</em></div>
+        <div class="ticker-item"><span>GOLD</span><strong id="ticker-gold">Loading…</strong><em id="ticker-gold-change">—</em></div>
+        <div class="ticker-item"><span>EUR/USD</span><strong id="ticker-eur">Loading…</strong><em>REFERENCE</em></div>
+        <div class="ticker-item"><span>GBP/USD</span><strong id="ticker-gbp">Loading…</strong><em>REFERENCE</em></div>
+        <div class="ticker-item"><span>USD/PLN</span><strong id="ticker-pln">Loading…</strong><em>REFERENCE</em></div>
+      </div>
+      <div class="topbar-tools">
+        <button id="search-button" class="tool-button" title="Search" aria-label="Search">⌕</button>
+        <button id="settings-button" class="tool-button" title="Settings" aria-label="Settings">⚙</button>
+      </div>
+    </header>
 
-            <div class="hero-topline">
-              <span id="current-date">—</span>
-              <label class="currency-picker">
-                <span>DISPLAY</span>
-                <select id="display-currency">
-                  <option value="USD">USD</option>
-                  <option value="EUR">EUR</option>
-                  <option value="PLN">PLN</option>
-                  <option value="GBP">GBP</option>
-                  <option value="CHF">CHF</option>
-                  <option value="JPY">JPY</option>
-                </select>
-              </label>
-            </div>
+    <div class="page-wrap">
 
-            <div class="hero-copy">
-              <div class="eyebrow">A GLOBAL FINANCIAL REFERENCE</div>
-              <h1>THE<br>MONETARY<br>ARCHIVE</h1>
-              <div class="hero-ornament">────── ◈ ──────</div>
-              <p>GLOBAL MARKETS. HISTORICAL PERSPECTIVE.<br>REAL DATA.</p>
-              <button class="outline-button" data-navigate="atlas">EXPLORE THE ARCHIVE <span>→</span></button>
-            </div>
+      <!-- OVERVIEW -->
+      <section class="page active" id="page-overview">
+        <section class="hero">
+          <div class="hero-architecture"></div>
+          <div class="hero-globe" id="hero-globe"></div>
+          <div class="hero-shade"></div>
 
-            <div class="hero-market-panel">
-              <div class="hero-market-row">
-                <span class="asset-icon bitcoin-icon">₿</span>
-                <div class="asset-info"><small>BITCOIN</small><strong id="hero-btc">—</strong></div>
-                <span class="asset-change" id="hero-btc-change">—</span>
-                <canvas id="spark-btc"></canvas>
-              </div>
-              <div class="hero-market-row">
-                <span class="asset-icon">◆</span>
-                <div class="asset-info"><small>GOLD · PLN/g</small><strong id="hero-gold">—</strong></div>
-                <span class="asset-change" id="hero-gold-change">NBP</span>
-                <canvas id="spark-gold"></canvas>
-              </div>
-              <div class="hero-market-row">
-                <span class="asset-icon">€</span>
-                <div class="asset-info"><small>EUR/USD</small><strong id="hero-eur">—</strong></div>
-                <span class="asset-change">REFERENCE</span>
-                <canvas id="spark-eur"></canvas>
-              </div>
-              <div class="hero-market-row">
-                <span class="asset-icon">£</span>
-                <div class="asset-info"><small>GBP/USD</small><strong id="hero-gbp">—</strong></div>
-                <span class="asset-change">REFERENCE</span>
-                <canvas id="spark-gbp"></canvas>
-              </div>
-            </div>
-          </div>
-
-          <div class="dashboard-grid">
-            <article class="panel">
-              <div class="panel-heading"><h2>GLOBAL MARKETS</h2><span class="live-label">● DATA</span></div>
-              <div class="chart-box"><canvas id="overview-chart"></canvas></div>
-              <div class="chart-caption"><span>BITCOIN · USD</span><strong id="overview-btc">—</strong></div>
-              <div class="period-selector">
-                <button data-range="7">1W</button>
-                <button class="selected" data-range="30">1M</button>
-                <button data-range="90">3M</button>
-                <button data-range="365">1Y</button>
-              </div>
-              <div class="source-note" id="overview-chart-source">Source: CoinPaprika</div>
-            </article>
-
-            <article class="panel economy-preview">
-              <div class="panel-heading"><h2>WORLD ECONOMY</h2><span class="panel-kicker">UNITED STATES</span></div>
-              <div class="country-heading"><span>🇺🇸</span> UNITED STATES</div>
-              <div class="metric-list">
-                <span>Inflation</span><strong id="overview-inflation">—</strong>
-                <span>GDP Growth</span><strong id="overview-gdp">—</strong>
-                <span>Unemployment</span><strong id="overview-unemployment">—</strong>
-                <span>GDP per Capita</span><strong id="overview-gdppc">—</strong>
-              </div>
-              <div class="source-note" id="overview-economy-year">World Bank · annual observations</div>
-              <button class="text-button" data-navigate="economy">VIEW DETAILS →</button>
-            </article>
-
-            <article class="panel converter-panel">
-              <div class="panel-heading"><h2>CURRENCY CONVERTER</h2><span class="panel-kicker">⇄</span></div>
-              <div class="converter-form">
-                <div class="converter-row">
-                  <input id="convert-amount" type="number" min="0" step="any" value="100" aria-label="Amount">
-                  <select id="convert-from" aria-label="From currency"></select>
-                </div>
-                <div class="converter-row">
-                  <output id="convert-result">—</output>
-                  <select id="convert-to" aria-label="To currency"></select>
-                </div>
-                <button class="gold-button" id="convert-button">CONVERT</button>
-              </div>
-              <div class="source-note" id="converter-source">Frankfurter · latest available reference rates</div>
-            </article>
-          </div>
-
-          <div class="lower-grid">
-            <article class="panel">
-              <div class="panel-heading"><h2>GOLD PRICE · NBP</h2><span>◆</span></div>
-              <div class="large-value" id="gold-value">—</div>
-              <div class="source-note" id="gold-date">Price per gram · Poland</div>
-              <div class="chart-box short-chart"><canvas id="gold-chart"></canvas></div>
-            </article>
-
-            <article class="panel">
-              <div class="panel-heading"><h2>BITCOIN HISTORY</h2><span class="bitcoin-icon">₿</span></div>
-              <div class="large-value" id="bitcoin-value">—</div>
-              <div class="source-note" id="bitcoin-date">BTC / USD</div>
-              <div class="chart-box short-chart"><canvas id="bitcoin-chart"></canvas></div>
-            </article>
-
-            <article class="panel archive-feature">
-              <div class="panel-heading"><h2>HISTORICAL ARCHIVE</h2><span>▤</span></div>
-              <p>Explore historical prices, economic indicators and market records.</p>
-              <button class="outline-button" data-navigate="history">OPEN ARCHIVE →</button>
-            </article>
-          </div>
-        </section>
-
-        <!-- ATLAS -->
-        <section class="page" id="page-atlas">
-          <div class="section-heading">
-            <div class="eyebrow">GEOGRAPHY · ECONOMICS · HISTORY</div>
-            <h1>THE GLOBAL ATLAS</h1>
-            <p>Explore the world and select a country to view its profile.</p>
-          </div>
-          <div class="atlas-frame">
-            <div id="atlas-globe"></div>
-            <div class="atlas-overlay" id="atlas-country-info">Select a country on the globe.</div>
-          </div>
-          <article class="panel country-profile">
-            <div class="panel-heading"><h2>COUNTRY PROFILE</h2><span id="atlas-country-code">—</span></div>
-            <div id="atlas-country-details">Choose a country on the globe to load its available economic indicators.</div>
-          </article>
-        </section>
-
-        <!-- CURRENCIES -->
-        <section class="page" id="page-currencies">
-          <div class="section-heading"><div class="eyebrow">FOREIGN EXCHANGE</div><h1>CURRENCIES</h1><p>Central-bank reference rates and currency conversion.</p></div>
-          <input class="search-field" id="currency-search" placeholder="Search currency code or name…">
-          <article class="panel">
-            <div class="panel-heading"><h2>REFERENCE EXCHANGE RATES</h2><span id="rates-date">—</span></div>
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead><tr><th>CODE</th><th>CURRENCY</th><th>PER 1 USD</th><th>PER 1 EUR</th></tr></thead>
-                <tbody id="currency-table"><tr><td colspan="4">Loading rates…</td></tr></tbody>
-              </table>
-            </div>
-            <div class="source-note">Frankfurter · rates are reference data, not live trading quotes.</div>
-          </article>
-        </section>
-
-        <!-- MARKETS -->
-        <section class="page" id="page-markets">
-          <div class="section-heading"><div class="eyebrow">DIGITAL ASSETS</div><h1>MARKETS & BITCOIN</h1><p>Bitcoin market data and historical price observations.</p></div>
-          <div class="stats-grid">
-            <article class="stat-card">BITCOIN PRICE<strong id="market-btc-price">—</strong></article>
-            <article class="stat-card">24H CHANGE<strong id="market-btc-change">—</strong></article>
-            <article class="stat-card">MARKET CAPITALIZATION<strong id="market-btc-cap">—</strong></article>
-            <article class="stat-card">24H VOLUME<strong id="market-btc-volume">—</strong></article>
-          </div>
-          <article class="panel section-panel">
-            <div class="panel-heading"><h2>BITCOIN PRICE HISTORY</h2><span id="market-btc-updated">—</span></div>
-            <div class="chart-box tall-chart"><canvas id="market-chart"></canvas></div>
-            <div class="source-note">CoinPaprika · historical observations, USD.</div>
-          </article>
-        </section>
-
-        <!-- ECONOMY -->
-        <section class="page" id="page-economy">
-          <div class="section-heading"><div class="eyebrow">MACROECONOMIC INDICATORS</div><h1>WORLD ECONOMY</h1><p>Annual economic data from the World Bank.</p></div>
-          <article class="panel">
-            <div class="panel-heading"><h2>SELECT COUNTRY</h2><span>WORLD BANK</span></div>
-            <select id="economy-country" class="country-select">
-              <option value="USA">United States</option>
-              <option value="POL">Poland</option>
-              <option value="DEU">Germany</option>
-              <option value="FRA">France</option>
-              <option value="GBR">United Kingdom</option>
-              <option value="JPN">Japan</option>
-              <option value="CHN">China</option>
-              <option value="IND">India</option>
-              <option value="BRA">Brazil</option>
-              <option value="CAN">Canada</option>
-              <option value="AUS">Australia</option>
-              <option value="CHE">Switzerland</option>
+          <div class="hero-tools">
+            <span id="current-date">—</span>
+            <select id="display-currency" aria-label="Display currency">
+              <option value="USD">USD</option>
+              <option value="EUR">EUR</option>
+              <option value="PLN">PLN</option>
+              <option value="GBP">GBP</option>
+              <option value="CHF">CHF</option>
+              <option value="JPY">JPY</option>
             </select>
-            <div class="stats-grid economy-stats" id="economy-cards">
-              <div class="stat-card">Inflation<strong>—</strong></div>
-              <div class="stat-card">GDP growth<strong>—</strong></div>
-              <div class="stat-card">Unemployment<strong>—</strong></div>
-              <div class="stat-card">GDP per capita<strong>—</strong></div>
+          </div>
+
+          <div class="hero-copy">
+            <div class="hero-pretitle">THE</div>
+            <h1>MONETARY<br>ARCHIVE</h1>
+            <div class="ornament">────── ◈ ──────</div>
+            <p>GLOBAL MARKETS. HISTORICAL PERSPECTIVE.<br>REAL DATA.</p>
+            <button class="outline-button" data-go="atlas">EXPLORE THE ARCHIVE <span>→</span></button>
+          </div>
+
+          <div class="hero-assets">
+            <div class="asset-row">
+              <span class="asset-icon bitcoin">₿</span>
+              <div class="asset-name"><span>BTC</span><strong id="hero-btc">—</strong></div>
+              <em id="hero-btc-change">—</em>
+              <canvas id="spark-btc"></canvas>
             </div>
-            <div class="source-note" id="economy-source">World Bank · latest available annual observations</div>
+            <div class="asset-row">
+              <span class="asset-icon gold">◆</span>
+              <div class="asset-name"><span>GOLD · NBP</span><strong id="hero-gold">—</strong></div>
+              <em id="hero-gold-change">—</em>
+              <canvas id="spark-gold"></canvas>
+            </div>
+            <div class="asset-row">
+              <span class="asset-icon euro">€</span>
+              <div class="asset-name"><span>EUR/USD</span><strong id="hero-eur">—</strong></div>
+              <em class="neutral">REFERENCE</em>
+              <canvas id="spark-eur"></canvas>
+            </div>
+            <div class="asset-row">
+              <span class="asset-icon index">▥</span>
+              <div class="asset-name"><span>GBP/USD</span><strong id="hero-gbp">—</strong></div>
+              <em class="neutral">REFERENCE</em>
+              <canvas id="spark-gbp"></canvas>
+            </div>
+          </div>
+        </section>
+
+        <section class="overview-grid">
+          <article class="panel markets-panel">
+            <div class="panel-heading">
+              <h2>GLOBAL MARKETS</h2>
+              <span class="live-label"><i></i> DATA FEED</span>
+            </div>
+            <div class="market-chart-area">
+              <div class="chart-box"><canvas id="overview-chart"></canvas></div>
+              <div class="chart-quote">
+                <span>BITCOIN / USD</span>
+                <strong id="overview-btc">—</strong>
+                <em id="overview-change">—</em>
+              </div>
+            </div>
+            <div class="range-buttons">
+              <button data-range="1">1D</button>
+              <button data-range="7">1W</button>
+              <button class="selected" data-range="30">1M</button>
+              <button data-range="90">3M</button>
+              <button data-range="365">1Y</button>
+            </div>
+            <small class="source-line" id="overview-chart-source">Waiting for historical data</small>
+          </article>
+
+          <article class="panel economy-panel">
+            <div class="panel-heading">
+              <h2>WORLD ECONOMY</h2>
+              <span class="panel-icon">◎</span>
+            </div>
+            <div class="country-heading"><span id="overview-flag">🇺🇸</span><strong id="overview-country">UNITED STATES</strong></div>
+            <div class="economy-lines">
+              <span>Inflation</span><strong id="overview-inflation">—</strong>
+              <span>GDP Growth</span><strong id="overview-gdp">—</strong>
+              <span>Unemployment</span><strong id="overview-unemployment">—</strong>
+              <span>GDP per Capita</span><strong id="overview-gdppc">—</strong>
+            </div>
+            <button class="small-outline" data-go="economy">VIEW DETAILS →</button>
+            <small class="source-line" id="overview-economy-source">World Bank · annual observations</small>
+          </article>
+
+          <article class="panel converter-panel">
+            <div class="panel-heading">
+              <h2>CURRENCY CONVERTER</h2>
+              <span class="panel-icon">⇄</span>
+            </div>
+            <div class="converter-fields">
+              <div class="converter-line">
+                <input id="convert-amount" type="number" min="0" step="any" value="100" aria-label="Amount">
+                <select id="convert-from" aria-label="From currency"></select>
+              </div>
+              <button id="swap-currencies" class="swap-control" aria-label="Swap currencies">⇅</button>
+              <div class="converter-line">
+                <output id="convert-result">—</output>
+                <select id="convert-to" aria-label="To currency"></select>
+              </div>
+              <button id="convert-button" class="gold-button">CONVERT</button>
+            </div>
+            <small class="source-line" id="convert-source">Rates not loaded</small>
           </article>
         </section>
 
-        <!-- CALCULATORS -->
-        <section class="page" id="page-calculators">
-          <div class="section-heading"><div class="eyebrow">FINANCIAL TOOLS</div><h1>CALCULATORS</h1><p>Explore interest, inflation and currency calculations.</p></div>
-          <div class="calculator-grid">
-            <article class="panel calculator">
-              <div class="panel-heading"><h2>COMPOUND INTEREST</h2></div>
-              <label>Initial amount<input id="principal" type="number" min="0" value="1000"></label>
-              <label>Annual rate (%)<input id="interest-rate" type="number" min="0" step="0.1" value="5"></label>
-              <label>Years<input id="interest-years" type="number" min="0" step="1" value="10"></label>
-              <label>Compounding<select id="compound-period"><option value="1">Yearly</option><option value="4">Quarterly</option><option value="12" selected>Monthly</option><option value="365">Daily</option></select></label>
-              <button class="gold-button" id="interest-calculate">CALCULATE</button>
-              <output class="calculation-result" id="interest-result">—</output>
-            </article>
+        <section class="bottom-grid">
+          <article class="panel gold-panel">
+            <div class="panel-heading"><h2>GOLD PRICE</h2><span class="asset-icon gold">◆</span></div>
+            <div class="large-quote"><strong id="gold-price">—</strong><span id="gold-unit">PLN / gram</span></div>
+            <div class="bottom-chart"><canvas id="gold-chart"></canvas></div>
+            <small class="source-line" id="gold-source">NBP · waiting for data</small>
+          </article>
 
-            <article class="panel calculator">
-              <div class="panel-heading"><h2>INFLATION CALCULATOR</h2></div>
-              <label>Current amount<input id="inflation-amount" type="number" min="0" value="1000"></label>
-              <label>Annual inflation (%)<input id="inflation-rate" type="number" min="0" step="0.1" value="3"></label>
-              <label>Years<input id="inflation-years" type="number" min="0" value="10"></label>
-              <button class="gold-button" id="inflation-calculate">CALCULATE</button>
-              <output class="calculation-result" id="inflation-result">—</output>
-              <p class="source-note">Estimates the future amount needed to match today's purchasing power.</p>
-            </article>
-          </div>
+          <article class="panel bitcoin-panel">
+            <div class="panel-heading"><h2>BITCOIN HISTORY</h2><span class="asset-icon bitcoin">₿</span></div>
+            <div class="large-quote"><strong id="bitcoin-price">—</strong><span id="bitcoin-change">—</span></div>
+            <div class="bottom-chart"><canvas id="bitcoin-chart"></canvas></div>
+            <small class="source-line" id="bitcoin-source">CoinPaprika · waiting for data</small>
+          </article>
+
+          <article class="panel history-feature">
+            <div class="history-feature-inner">
+              <div class="panel-heading"><h2>HISTORICAL ARCHIVE</h2><span>▤</span></div>
+              <p>Explore economic indicators, historical prices and market records.</p>
+              <button class="outline-button" data-go="history">OPEN ARCHIVE →</button>
+            </div>
+          </article>
         </section>
+      </section>
 
-        <!-- HISTORY -->
-        <section class="page" id="page-history">
-          <div class="section-heading"><div class="eyebrow">ARCHIVAL DATA</div><h1>HISTORICAL RECORDS</h1><p>Historical market observations from public data providers.</p></div>
-          <div class="history-grid">
-            <article class="panel">
-              <div class="panel-heading"><h2>GOLD · NBP</h2><span>PLN / GRAM</span></div>
-              <div class="chart-box tall-chart"><canvas id="history-gold-chart"></canvas></div>
-            </article>
-            <article class="panel">
-              <div class="panel-heading"><h2>BITCOIN</h2><span>USD</span></div>
-              <div class="chart-box tall-chart"><canvas id="history-btc-chart"></canvas></div>
-            </article>
+      <!-- GLOBAL ATLAS -->
+      <section class="page" id="page-atlas">
+        <div class="page-heading">
+          <span>THE WORLD IN ECONOMIC PERSPECTIVE</span>
+          <h1>GLOBAL ATLAS</h1>
+          <p>Rotate the globe, zoom in and select a country.</p>
+        </div>
+        <div class="atlas-panel">
+          <div id="atlas-globe"></div>
+          <div class="atlas-overlay">
+            <span>INTERACTIVE WORLD MAP</span>
+            <strong id="atlas-selected-country">SELECT A COUNTRY</strong>
+            <small>Drag to rotate · Scroll to zoom · Select a country</small>
           </div>
-        </section>
+        </div>
+        <article class="panel atlas-country-panel">
+          <div class="panel-heading"><h2>COUNTRY PROFILE</h2><span id="atlas-country-code">—</span></div>
+          <div id="atlas-country-profile">Select a country on the globe to load its available economic indicators.</div>
+        </article>
+      </section>
 
-        <!-- EXCHANGES -->
-        <section class="page" id="page-exchanges">
-          <div class="section-heading"><div class="eyebrow">MARKET DIRECTORY</div><h1>EXCHANGES</h1><p>A directory of cryptocurrency trading venues.</p></div>
-          <input class="search-field" id="exchange-search" placeholder="Search exchange…">
+      <!-- CURRENCIES -->
+      <section class="page" id="page-currencies">
+        <div class="page-heading">
+          <span>INTERNATIONAL REFERENCE RATES</span>
+          <h1>CURRENCIES</h1>
+          <p>Exchange rates from the latest available publication.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-heading">
+            <h2>REFERENCE RATE REGISTER</h2>
+            <span id="rates-date">—</span>
+          </div>
+          <input class="search-field" id="currency-search" type="search" placeholder="Search currency code or name…">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>CODE</th><th>CURRENCY</th><th>PER 1 USD</th><th>PER 1 EUR</th></tr></thead>
+              <tbody id="currency-table"><tr><td colspan="4">Loading currency rates…</td></tr></tbody>
+            </table>
+          </div>
+          <small class="source-line">Source: Frankfurter reference exchange rates. These are not live executable trading quotes.</small>
+        </div>
+      </section>
+
+      <!-- MARKETS -->
+      <section class="page" id="page-markets">
+        <div class="page-heading">
+          <span>CRYPTO MARKET REFERENCE</span>
+          <h1>MARKETS &amp; BITCOIN</h1>
+          <p>Bitcoin price, market capitalization, volume and historical observations.</p>
+        </div>
+        <div class="stat-grid">
+          <article class="panel"><span>BITCOIN PRICE</span><strong id="market-btc-price">—</strong><small id="market-btc-updated">—</small></article>
+          <article class="panel"><span>24H CHANGE</span><strong id="market-btc-change">—</strong><small>Provider-reported percentage</small></article>
+          <article class="panel"><span>MARKET CAPITALIZATION</span><strong id="market-btc-cap">—</strong><small>USD</small></article>
+          <article class="panel"><span>24H VOLUME</span><strong id="market-btc-volume">—</strong><small>USD</small></article>
+        </div>
+        <article class="panel chart-panel">
+          <div class="panel-heading"><h2>BITCOIN PRICE HISTORY</h2><span>BTC / USD</span></div>
+          <div class="wide-chart"><canvas id="market-chart"></canvas></div>
+        </article>
+      </section>
+
+      <!-- ECONOMY -->
+      <section class="page" id="page-economy">
+        <div class="page-heading">
+          <span>MACROECONOMIC INDICATORS</span>
+          <h1>WORLD ECONOMY</h1>
+          <p>Official annual observations. Publication dates vary by indicator and country.</p>
+        </div>
+        <article class="panel">
+          <div class="panel-heading"><h2>SELECT COUNTRY</h2></div>
+          <select id="economy-country" class="country-select">
+            <option value="USA">United States</option>
+            <option value="POL">Poland</option>
+            <option value="DEU">Germany</option>
+            <option value="FRA">France</option>
+            <option value="GBR">United Kingdom</option>
+            <option value="JPN">Japan</option>
+            <option value="CHN">China</option>
+            <option value="IND">India</option>
+            <option value="BRA">Brazil</option>
+            <option value="CAN">Canada</option>
+            <option value="ITA">Italy</option>
+            <option value="ESP">Spain</option>
+            <option value="AUS">Australia</option>
+            <option value="CHE">Switzerland</option>
+          </select>
+          <div class="stat-grid economy-stat-grid" id="economy-stat-grid">
+            <div class="stat-card"><span>INFLATION</span><strong id="econ-inflation">—</strong><small id="econ-inflation-year">—</small></div>
+            <div class="stat-card"><span>GDP GROWTH</span><strong id="econ-gdp">—</strong><small id="econ-gdp-year">—</small></div>
+            <div class="stat-card"><span>UNEMPLOYMENT</span><strong id="econ-unemployment">—</strong><small id="econ-unemployment-year">—</small></div>
+            <div class="stat-card"><span>GDP PER CAPITA</span><strong id="econ-gdppc">—</strong><small id="econ-gdppc-year">—</small></div>
+          </div>
+          <small class="source-line" id="economy-source">Source: World Bank Open Data</small>
+        </article>
+      </section>
+
+      <!-- CALCULATORS -->
+      <section class="page" id="page-calculators">
+        <div class="page-heading">
+          <span>FINANCIAL MATHEMATICS</span>
+          <h1>CALCULATORS</h1>
+          <p>Transparent calculations with editable assumptions.</p>
+        </div>
+        <div class="calculator-grid">
+          <article class="panel calculator">
+            <div class="panel-heading"><h2>CURRENCY CONVERTER</h2></div>
+            <label>Amount<input id="calc-amount" type="number" min="0" step="any" value="100"></label>
+            <label>From<select id="calc-from"></select></label>
+            <label>To<select id="calc-to"></select></label>
+            <button id="calc-currency-button" class="gold-button">CALCULATE</button>
+            <output id="calc-currency-result" class="calc-result">—</output>
+          </article>
+          <article class="panel calculator">
+            <div class="panel-heading"><h2>COMPOUND INTEREST</h2></div>
+            <label>Initial amount<input id="principal" type="number" min="0" value="1000"></label>
+            <label>Annual rate (%)<input id="interest-rate" type="number" min="0" step="any" value="5"></label>
+            <label>Years<input id="interest-years" type="number" min="0" step="any" value="10"></label>
+            <label>Compounding<select id="compound-period"><option value="1">Yearly</option><option value="4">Quarterly</option><option value="12" selected>Monthly</option><option value="365">Daily</option></select></label>
+            <button id="interest-button" class="gold-button">CALCULATE</button>
+            <output id="interest-result" class="calc-result">—</output>
+          </article>
+          <article class="panel calculator">
+            <div class="panel-heading"><h2>INFLATION</h2></div>
+            <label>Current amount<input id="inflation-amount" type="number" min="0" value="1000"></label>
+            <label>Annual inflation (%)<input id="inflation-rate" type="number" step="any" value="3"></label>
+            <label>Years<input id="inflation-years" type="number" min="0" step="any" value="10"></label>
+            <button id="inflation-button" class="gold-button">CALCULATE</button>
+            <output id="inflation-result" class="calc-result">—</output>
+            <small>Estimated future amount needed to preserve purchasing power.</small>
+          </article>
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="page" id="page-history">
+        <div class="page-heading">
+          <span>RECORDS &amp; OBSERVATIONS</span>
+          <h1>HISTORICAL ARCHIVE</h1>
+          <p>Historical prices from public data providers.</p>
+        </div>
+        <div class="history-grid">
           <article class="panel">
-            <div class="panel-heading"><h2>EXCHANGE REGISTER</h2><span>PUBLIC DIRECTORY</span></div>
-            <div class="table-scroll">
-              <table class="data-table">
-                <thead><tr><th>EXCHANGE</th><th>WEBSITE</th><th>24H ADJUSTED VOLUME</th></tr></thead>
-                <tbody id="exchange-table"><tr><td colspan="3">Loading exchange directory…</td></tr></tbody>
-              </table>
-            </div>
-            <div class="source-note">Directory data does not represent live order books or trading execution.</div>
+            <div class="panel-heading"><h2>GOLD · NBP</h2><span>PLN / GRAM</span></div>
+            <div class="wide-chart"><canvas id="history-gold-chart"></canvas></div>
           </article>
-        </section>
+          <article class="panel">
+            <div class="panel-heading"><h2>BITCOIN</h2><span>USD</span></div>
+            <div class="wide-chart"><canvas id="history-btc-chart"></canvas></div>
+          </article>
+        </div>
+      </section>
 
-        <footer class="site-footer">
-          <span>THE MONETARY ARCHIVE · EST. 1894</span>
-          <span>GLOBAL FINANCIAL REFERENCE</span>
-          <span>DATA SOURCES ARE IDENTIFIED WITH EACH SECTION</span>
-        </footer>
-      </div>
-    </main>
-  </div>
+      <!-- EXCHANGES -->
+      <section class="page" id="page-exchanges">
+        <div class="page-heading">
+          <span>MARKET INFRASTRUCTURE</span>
+          <h1>EXCHANGES</h1>
+          <p>Exchange directory. Listings and reported volumes depend on provider coverage.</p>
+        </div>
+        <article class="panel">
+          <div class="panel-heading"><h2>EXCHANGE REGISTER</h2><span>DIRECTORY</span></div>
+          <input class="search-field" id="exchange-search" type="search" placeholder="Search exchange…">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>EXCHANGE</th><th>WEBSITE</th><th>24H VOLUME · USD</th></tr></thead>
+              <tbody id="exchange-table"><tr><td colspan="3">Loading exchange directory…</td></tr></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <footer class="footer">
+        <span>THE MONETARY ARCHIVE · EST. 1894</span>
+        <span>DATA SOURCES ARE IDENTIFIED WITH EACH DATASET</span>
+      </footer>
+
+    </div>
+  </main>
+</div>
+
+<!-- SEARCH DIALOG -->
+<dialog id="search-dialog" class="archive-dialog">
+  <form method="dialog" class="dialog-close-row"><button aria-label="Close">×</button></form>
+  <h2>SEARCH THE ARCHIVE</h2>
+  <input id="global-search" class="search-field" type="search" placeholder="Search sections, currencies, markets…">
+  <div id="search-results" class="search-results"></div>
+</dialog>
+
+<!-- SETTINGS DIALOG -->
+<dialog id="settings-dialog" class="archive-dialog">
+  <form method="dialog" class="dialog-close-row"><button aria-label="Close">×</button></form>
+  <h2>ARCHIVE SETTINGS</h2>
+  <label>Display currency
+    <select id="settings-currency">
+      <option>USD</option><option>EUR</option><option>PLN</option><option>GBP</option><option>CHF</option><option>JPY</option>
+    </select>
+  </label>
+  <p class="dialog-note">Currency conversion uses the latest available reference rates.</p>
+  <button id="settings-save" class="gold-button" type="button">SAVE SETTINGS</button>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
 </body>
 </html>
