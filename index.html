@@ -1,29 +1,97 @@
 
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ru">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#11120f">
+  <meta name="theme-color" content="#10110f">
   <title>The Monetary Archive</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+
   <link rel="stylesheet" href="styles.css">
 
+  <script defer src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/globe.gl@2.41.12/dist/globe.gl.min.js"></script>
   <script defer src="data.js"></script>
-  <script defer src="script.js"></script>
   <script defer src="globe.js"></script>
   <script defer src="app.js"></script>
 </head>
+
 <body>
-  <div id="app">
-    <div class="boot">
-      <div class="boot-brand">THE MONETARY ARCHIVE</div>
-      <div class="boot-line"></div>
-      <p>Opening the international financial record</p>
-    </div>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="The Monetary Archive">
+        <span class="brand-mark">M</span>
+        <span>
+          <b>THE MONETARY</b>
+          <small>ARCHIVE · EST. 1894</small>
+        </span>
+      </a>
+
+      <div class="side-label">ARCHIVE INDEX</div>
+
+      <nav id="navigation">
+        <button class="nav-item active" data-page="overview"><span>01</span> Overview</button>
+        <button class="nav-item" data-page="globe"><span>02</span> Global atlas</button>
+        <button class="nav-item" data-page="currencies"><span>03</span> Currencies</button>
+        <button class="nav-item" data-page="markets"><span>04</span> Markets & Bitcoin</button>
+        <button class="nav-item" data-page="economy"><span>05</span> Economy</button>
+        <button class="nav-item" data-page="calculators"><span>06</span> Calculators</button>
+        <button class="nav-item" data-page="history"><span>07</span> Historical records</button>
+        <button class="nav-item" data-page="exchanges"><span>08</span> Exchanges</button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <span class="live-dot"></span>
+        <span>PUBLIC DATA FEEDS</span>
+        <small>Independent reference archive</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow" id="breadcrumb">THE MONETARY ARCHIVE / OVERVIEW</div>
+          <h1 id="page-title">World overview</h1>
+        </div>
+
+        <div class="top-actions">
+          <span class="date-stamp" id="today"></span>
+          <label class="currency-switch">
+            DISPLAY IN
+            <select id="display-currency">
+              <option>USD</option>
+              <option>EUR</option>
+              <option>PLN</option>
+              <option>GBP</option>
+              <option>CHF</option>
+              <option>JPY</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      <section id="page-content" aria-live="polite">
+        <div class="loading">Opening the archive…</div>
+      </section>
+
+      <footer>
+        <span>THE MONETARY ARCHIVE</span>
+        <span>REFERENCE DATA · NOT INVESTMENT ADVICE</span>
+      </footer>
+    </main>
   </div>
+
+  <script>
+    document.getElementById('today').textContent =
+      new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      }).format(new Date()).toUpperCase();
+  </script>
 </body>
 </html>
