@@ -2,1034 +2,976 @@
 "use strict";
 
 (() => {
-  const D = window.ArchiveData;
+  const Data = window.ArchiveData;
 
-  if (!D) {
-    console.error("THE MONETARY ARCHIVE: data.js was not loaded.");
+  if (!Data) {
+    console.error("ArchiveData is missing. Check data.js load order.");
     return;
   }
 
-  const $ = id => document.getElementById(id);
-
   const state = {
-    rates: {},
-    currencies: {},
-    btc: null,
-    btcHistory: [],
+    page: "overview",
+    rates: null,
+    bitcoin: null,
     gold: null,
-    goldHistory: [],
-    exchanges: [],
-    displayCurrency: "USD",
     charts: {},
-    refreshTimer: null
+    refreshTimer: null,
+    refreshInterval: 300000,
+    displayCurrency: "USD",
+    loading: false
   };
 
-  const selectedCurrencies = ["EUR", "GBP", "PLN", "CHF", "JPY", "CAD", "AUD"];
+  const $ = id => document.getElementById(id);
 
-  function text(id, value) {
+  function setText(id, value) {
     const element = $(id);
-    if (element) element.textContent = value == null ? "—" : String(value);
+    if (element) element.textContent = value ?? "—";
   }
 
-  function number(value) {
-    const result = Number(value);
-    return Number.isFinite(result) ? result : null;
+  function setHTML(id, value) {
+    const element = $(id);
+    if (element) element.innerHTML = value;
   }
 
-  function fmt(value, digits = 2) {
-    const n = number(value);
-    if (n === null) return "—";
+  function showToast(message) {
+    const toast = $("app-toast");
+    if (!toast) return;
 
-    return n.toLocaleString("en-US", {
+    toast.textContent = message;
+    toast.classList.add("visible");
+
+    window.clearTimeout(showToast.timer);
+    showToast.timer = window.setTimeout(() => {
+      toast.classList.remove("visible");
+    }, 3500);
+  }
+
+  function setStatus(message) {
+    setText("last-updated", message);
+    setText("footer-data-status", message.toUpperCase());
+  }
+
+  function formatNumber(value, digits = 2) {
+    if (!Number.isFinite(Number(value))) return "—";
+
+    return Number(value).toLocaleString("en-US", {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits
     });
   }
 
-  function money(value, currency = "USD") {
-    const n = number(value);
-    if (n === null) return "—";
-
-    try {
-      return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency,
-        maximumFractionDigits: currency === "JPY" ? 0 : 2
-      }).format(n);
-    } catch {
-      return `${fmt(n)} ${currency}`;
-    }
-  }
-
-  function compactMoney(value) {
-    const n = number(value);
-    if (n === null) return "—";
-
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      notation: "compact",
-      maximumFractionDigits: 2
-    }).format(n);
-  }
-
-  function toast(message) {
-    const element = $("toast");
+  function setChange(element, value) {
     if (!element) return;
 
-    element.textContent = message;
-    element.classList.add("visible");
+    element.classList.remove("negative", "positive");
 
-    clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => {
-      element.classList.remove("visible");
-    }, 3500);
-  }
-
-  function sourceStatus(name, success, error = "") {
-    const dot = $("connection-dot");
-    const label = $("connection-label");
-    const time = $("connection-time");
-
-    if (!sourceStatus.items) sourceStatus.items = {};
-    sourceStatus.items[name] = { success, error };
-
-    const items = Object.values(sourceStatus.items);
-    const online = items.filter(item => item.success).length;
-    const total = items.length;
-
-    if (dot) {
-      dot.classList.toggle("online", online > 0);
-      dot.classList.toggle("offline", online === 0);
-    }
-
-    if (label) {
-      label.textContent = online === total
-        ? "DATA SOURCES CONNECTED"
-        : online > 0
-          ? `${online} / ${total} SOURCES AVAILABLE`
-          : "DATA SOURCES UNAVAILABLE";
-    }
-
-    if (time) {
-      time.textContent = `Last check: ${new Date().toLocaleTimeString()}`;
-    }
-
-    if (!success) console.warn(`${name}: ${error}`);
-  }
-
-  async function safely(name, action) {
-    try {
-      const result = await action();
-      sourceStatus(name, true);
-      return result;
-    } catch (error) {
-      sourceStatus(name, false, error.message);
-      console.error(`${name}:`, error);
-      return null;
-    }
-  }
-
-  /* NAVIGATION */
-
-  function switchPage(pageName) {
-    const page = $(`page-${pageName}`);
-
-    if (!page) {
-      toast("This section could not be found.");
+    if (!Number.isFinite(Number(value))) {
+      element.textContent = "—";
       return;
     }
 
-    document.querySelectorAll(".page").forEach(item => {
-      item.classList.toggle("active", item === page);
-    });
+    const number = Number(value);
+    element.textContent = `${number > 0 ? "+" : ""}${number.toFixed(2)}%`;
+    element.classList.add(number < 0 ? "negative" : "positive");
+  }
 
-    document.querySelectorAll(".nav-button").forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.page === pageName
-      );
-    });
+  function createChart(id, config) {
+    const canvas = $(id);
 
-    if (pageName === "atlas") {
-      requestAnimationFrame(() => window.ArchiveGlobe?.initAtlas());
+    if (!canvas || typeof Chart !== "function") return null;
+
+    if (state.charts[id]) {
+      state.charts[id].destroy();
+      delete state.charts[id];
     }
 
-    if (pageName === "history") {
-      drawHistoryCharts();
+    const chart = new Chart(canvas, config);
+    state.charts[id] = chart;
+    return chart;
+  }
+
+  function chartOptions(extra = {}) {
+    return {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 350 },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "#17130c",
+          borderColor: "rgba(184,148,89,.4)",
+          borderWidth: 1,
+          titleColor: "#d1b078",
+          bodyColor: "#e7dcc5",
+          padding: 10
+        }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            color: "#827762",
+            maxTicksLimit: 7,
+            font: { family: "DM Mono", size: 9 }
+          },
+          border: { color: "rgba(184,148,89,.2)" }
+        },
+        y: {
+          grid: { color: "rgba(184,148,89,.10)" },
+          ticks: {
+            color: "#827762",
+            font: { family: "DM Mono", size: 9 }
+          },
+          border: { display: false }
+        }
+      },
+      ...extra
+    };
+  }
+
+  function lineDataset(label, values) {
+    return {
+      label,
+      data: values,
+      borderColor: "#b89459",
+      backgroundColor: "rgba(184,148,89,.10)",
+      borderWidth: 1.6,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      fill: true,
+      tension: .28
+    };
+  }
+
+  function renderLineChart(id, labels, values, label = "Value", extraOptions = {}) {
+    if (!labels.length || !values.length) return null;
+
+    return createChart(id, {
+      type: "line",
+      data: {
+        labels,
+        datasets: [lineDataset(label, values)]
+      },
+      options: chartOptions(extraOptions)
+    });
+  }
+
+  function showChartMessage(id, message) {
+    const canvas = $(id);
+    if (!canvas) return;
+
+    const parent = canvas.parentElement;
+    if (!parent) return;
+
+    let notice = parent.querySelector(".chart-notice");
+
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.className = "chart-notice";
+      notice.style.cssText =
+        "display:grid;place-items:center;min-height:75px;color:#827762;font:10px 'DM Mono',monospace;text-align:center;padding:12px";
+      parent.appendChild(notice);
+    }
+
+    notice.textContent = message;
+    canvas.style.display = "none";
+  }
+
+  function clearChartMessage(id) {
+    const canvas = $(id);
+    if (!canvas) return;
+
+    canvas.style.display = "block";
+    const notice = canvas.parentElement?.querySelector(".chart-notice");
+    if (notice) notice.remove();
+  }
+
+  function navigate(page) {
+    const target = $(`page-${page}`);
+    if (!target) return;
+
+    state.page = page;
+
+    document.querySelectorAll(".page-section").forEach(section => {
+      section.classList.toggle("active", section === target);
+    });
+
+    document.querySelectorAll(".nav-link").forEach(button => {
+      button.classList.toggle("active", button.dataset.page === page);
+    });
+
+    if (page === "atlas") {
+      requestAnimationFrame(() => {
+        window.ArchiveGlobe?.initAtlas();
+        window.ArchiveGlobe?.resizeAtlas();
+      });
+    }
+
+    if (page === "markets" && state.bitcoin) {
+      loadBitcoinHistory(90);
+    }
+
+    if (page === "history") {
+      loadHistoryCharts();
+    }
+
+    if (page === "economy") {
+      loadEconomy($("economy-country")?.value || "USA");
     }
 
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function initNavigation() {
-    document.querySelectorAll(".nav-button[data-page]").forEach(button => {
+    document.querySelectorAll("[data-page]").forEach(button => {
       button.addEventListener("click", () => {
-        switchPage(button.dataset.page);
+        navigate(button.dataset.page);
       });
     });
 
-    document.querySelectorAll("[data-go]").forEach(button => {
+    document.querySelectorAll("[data-page-link]").forEach(button => {
       button.addEventListener("click", () => {
-        switchPage(button.dataset.go);
-      });
-    });
-
-    document.querySelector(".brand")?.addEventListener("click", event => {
-      event.preventDefault();
-      switchPage("overview");
-    });
-  }
-
-  /* CHARTS */
-
-  function drawChart(id, labels, values, label, color = "#c59b5e") {
-    const canvas = $(id);
-    if (!canvas || typeof Chart === "undefined") return;
-
-    if (state.charts[id]) {
-      state.charts[id].destroy();
-    }
-
-    const ctx = canvas.getContext("2d");
-    const gradient = ctx.createLinearGradient(0, 0, 0, 220);
-    gradient.addColorStop(0, "rgba(197,155,94,.25)");
-    gradient.addColorStop(1, "rgba(197,155,94,0)");
-
-    state.charts[id] = new Chart(ctx, {
-      type: "line",
-      data: {
-        labels,
-        datasets: [{
-          label,
-          data: values,
-          borderColor: color,
-          backgroundColor: gradient,
-          borderWidth: 1.8,
-          fill: true,
-          tension: .3,
-          pointRadius: 0,
-          pointHoverRadius: 4,
-          spanGaps: true
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { intersect: false, mode: "index" },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            backgroundColor: "#15150f",
-            borderColor: "#a9844c",
-            borderWidth: 1,
-            titleColor: "#d8b77d",
-            bodyColor: "#e7dfd0",
-            displayColors: false
-          }
-        },
-        scales: {
-          x: {
-            grid: { color: "rgba(178,138,80,.08)" },
-            ticks: { color: "#928875", maxTicksLimit: 7, maxRotation: 0 },
-            border: { color: "rgba(178,138,80,.2)" }
-          },
-          y: {
-            grid: { color: "rgba(178,138,80,.08)" },
-            ticks: { color: "#928875", maxTicksLimit: 5 },
-            border: { color: "rgba(178,138,80,.2)" }
-          }
-        }
-      }
-    });
-  }
-
-  function drawBitcoinChart(id, history) {
-    if (!history?.length) return;
-
-    drawChart(
-      id,
-      history.map(item => item.date.slice(0, 10)),
-      history.map(item => item.price),
-      "Bitcoin · USD"
-    );
-  }
-
-  function drawHistoryCharts() {
-    drawBitcoinChart("history-btc-chart", state.btcHistory);
-
-    if (state.goldHistory.length) {
-      drawChart(
-        "history-gold-chart",
-        state.goldHistory.map(item => item.date),
-        state.goldHistory.map(item => item.price),
-        "Gold · PLN per gram"
-      );
-    }
-  }
-
-  function drawOverviewRange(days) {
-    if (!state.btcHistory.length) {
-      toast("Bitcoin history is not available yet.");
-      return;
-    }
-
-    const count = Number(days);
-    const history = state.btcHistory.slice(-count);
-
-    document.querySelectorAll("[data-range]").forEach(button => {
-      button.classList.toggle(
-        "selected",
-        Number(button.dataset.range) === count
-      );
-    });
-
-    drawBitcoinChart("overview-chart", history);
-  }
-
-  function initChartButtons() {
-    document.querySelectorAll("[data-range]").forEach(button => {
-      button.addEventListener("click", () => {
-        drawOverviewRange(button.dataset.range);
+        navigate(button.dataset.pageLink);
       });
     });
   }
 
-  /* CURRENCIES */
-
-  function fillCurrencySelect(id, preferred) {
-    const select = $(id);
+  function fillCurrencySelect(select, selected = "USD") {
     if (!select) return;
 
-    const codes = Object.keys(state.currencies).sort();
     select.replaceChildren();
 
-    codes.forEach(code => {
+    Data.CURRENCIES.forEach(code => {
       const option = document.createElement("option");
       option.value = code;
-      option.textContent = `${code} — ${state.currencies[code]}`;
+      option.textContent = code;
       select.appendChild(option);
     });
 
-    if (codes.includes(preferred)) select.value = preferred;
+    select.value = Data.CURRENCIES.includes(selected) ? selected : "USD";
   }
 
-  function fillCurrencySelectors() {
-    fillCurrencySelect("convert-from", "EUR");
-    fillCurrencySelect("convert-to", "USD");
-    fillCurrencySelect("calc-from", "EUR");
-    fillCurrencySelect("calc-to", "USD");
+  function initCurrencySelects() {
+    fillCurrencySelect($("convert-from"), "USD");
+    fillCurrencySelect($("convert-to"), "EUR");
+    fillCurrencySelect($("calc-fx-from"), "USD");
+    fillCurrencySelect($("calc-fx-to"), "EUR");
   }
 
-  function renderCurrencyRows(targetId, codes, includeEuro) {
-    const body = $(targetId);
-    if (!body) return;
+  function convertCurrency(amount, from, to) {
+    if (!state.rates?.rates) {
+      throw new Error("Exchange rates have not loaded yet.");
+    }
+
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new Error("Enter a valid non-negative amount.");
+    }
+
+    const rates = state.rates.rates;
+    const base = state.rates.base;
+
+    if (from === to) return amount;
+
+    if (!rates[from] || !rates[to]) {
+      throw new Error("A rate for one of the selected currencies is unavailable.");
+    }
+
+    // Rates are quoted as units of currency per 1 EUR.
+    const amountInBase = amount / rates[from];
+    return amountInBase * rates[to];
+  }
+
+  function runConverter() {
+    const amount = Number($("convert-amount")?.value);
+    const from = $("convert-from")?.value;
+    const to = $("convert-to")?.value;
+
+    try {
+      const result = convertCurrency(amount, from, to);
+      setText("convert-result", formatNumber(result, 4));
+      setText("converter-status", `Reference rate date: ${state.rates.date || "not supplied"}`);
+    } catch (error) {
+      setText("convert-result", "—");
+      setText("converter-status", error.message);
+    }
+  }
+
+  function runCalculatorConverter() {
+    const amount = Number($("calc-fx-amount")?.value);
+    const from = $("calc-fx-from")?.value;
+    const to = $("calc-fx-to")?.value;
+
+    try {
+      const result = convertCurrency(amount, from, to);
+      setText("calc-fx-output", `${formatNumber(result, 4)} ${to}`);
+    } catch (error) {
+      setText("calc-fx-output", error.message);
+    }
+  }
+
+  function initConverter() {
+    $("convert-button")?.addEventListener("click", runConverter);
+
+    $("swap-currencies")?.addEventListener("click", () => {
+      const from = $("convert-from");
+      const to = $("convert-to");
+
+      if (!from || !to) return;
+
+      const previous = from.value;
+      from.value = to.value;
+      to.value = previous;
+
+      runConverter();
+    });
+
+    $("calc-fx-run")?.addEventListener("click", runCalculatorConverter);
+
+    ["convert-amount", "convert-from", "convert-to"].forEach(id => {
+      $(id)?.addEventListener("change", runConverter);
+    });
+  }
+
+  function calculateCompoundInterest() {
+    const principal = Number($("compound-principal")?.value);
+    const rate = Number($("compound-rate")?.value);
+    const years = Number($("compound-years")?.value);
+    const frequency = Number($("compound-frequency")?.value);
+
+    if (
+      !Number.isFinite(principal) || principal < 0 ||
+      !Number.isFinite(rate) || rate <= -100 ||
+      !Number.isFinite(years) || years < 0 ||
+      !Number.isInteger(frequency) || frequency < 1
+    ) {
+      setText("compound-output", "Check the entered values.");
+      return;
+    }
+
+    const result = principal * Math.pow(
+      1 + (rate / 100) / frequency,
+      frequency * years
+    );
+
+    setText(
+      "compound-output",
+      `${result.toLocaleString("en-US", {
+        style: "currency",
+        currency: state.displayCurrency,
+        maximumFractionDigits: 2
+      })} · final value`
+    );
+  }
+
+  function calculateInflation() {
+    const amount = Number($("inflation-amount")?.value);
+    const rate = Number($("inflation-rate")?.value);
+    const years = Number($("inflation-years")?.value);
+
+    if (
+      !Number.isFinite(amount) || amount < 0 ||
+      !Number.isFinite(rate) || rate <= -100 ||
+      !Number.isFinite(years) || years < 0
+    ) {
+      setText("inflation-output", "Check the entered values.");
+      return;
+    }
+
+    const futureCost = amount * Math.pow(1 + rate / 100, years);
+
+    setText(
+      "inflation-output",
+      `${futureCost.toLocaleString("en-US", {
+        style: "currency",
+        currency: state.displayCurrency,
+        maximumFractionDigits: 2
+      })} · estimated future cost`
+    );
+  }
+
+  function initCalculators() {
+    $("compound-run")?.addEventListener("click", calculateCompoundInterest);
+    $("inflation-run")?.addEventListener("click", calculateInflation);
+  }
+
+  async function loadRates() {
+    try {
+      state.rates = await Data.getExchangeRates("EUR");
+
+      const usdPerEur = state.rates.rates.USD;
+      const eurPerUsd = usdPerEur ? 1 / usdPerEur : null;
+
+      setText(
+        "ticker-eurusd",
+        eurPerUsd ? formatNumber(usdPerEur, 4) : "—"
+      );
+
+      setText(
+        "hero-eurusd-price",
+        usdPerEur ? formatNumber(usdPerEur, 4) : "—"
+      );
+
+      setText("hero-eurusd-change", "Daily reference");
+      setText("ticker-eurusd-change", "Reference");
+
+      renderCurrencyTable();
+      runConverter();
+      runCalculatorConverter();
+
+      return true;
+    } catch (error) {
+      console.error("Currency rates:", error);
+      setText("ticker-eurusd", "Unavailable");
+      setText("hero-eurusd-price", "Unavailable");
+      setText("currency-source-note", `Exchange-rate source error: ${error.message}`);
+      setText("converter-status", "Exchange rates could not be loaded.");
+      setHTML(
+        "currency-table-body",
+        '<tr><td colspan="5" class="empty-cell">Exchange-rate data is unavailable. Try again later.</td></tr>'
+      );
+      return false;
+    }
+  }
+
+  function renderCurrencyTable() {
+    const body = $("currency-table-body");
+    if (!body || !state.rates) return;
+
+    const filter = ($("currency-search")?.value || "").trim().toLowerCase();
+    const rates = state.rates.rates;
+    const rows = Object.entries(rates)
+      .filter(([code]) => code.toLowerCase().includes(filter))
+      .sort(([a], [b]) => a.localeCompare(b));
 
     body.replaceChildren();
 
-    codes.forEach(code => {
-      const name = state.currencies[code];
-      const usdRate = state.rates[code];
-
-      if (!name || !Number.isFinite(usdRate)) return;
-
+    rows.forEach(([code, perEUR]) => {
+      const perUSD = rates.USD ? perEUR / rates.USD : null;
       const row = document.createElement("tr");
 
-      const values = [
+      [
         code,
-        name,
-        fmt(usdRate, 4)
-      ];
-
-      if (includeEuro) {
-        const euro = state.rates.EUR;
-        values.push(
-          Number.isFinite(euro) ? fmt(usdRate / euro, 4) : "—"
-        );
-      }
-
-      values.forEach(value => {
+        currencyName(code),
+        formatNumber(perEUR, 5),
+        perUSD === null ? "—" : formatNumber(perUSD, 5),
+        state.rates.date || "—"
+      ].forEach(value => {
         const cell = document.createElement("td");
         cell.textContent = value;
         row.appendChild(cell);
       });
 
-      row.dataset.search = `${code} ${name}`.toLowerCase();
       body.appendChild(row);
     });
 
-    if (!body.children.length) {
+    if (!rows.length) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = includeEuro ? 4 : 3;
-      cell.textContent = "No currency observations are available.";
+      cell.colSpan = 5;
+      cell.className = "empty-cell";
+      cell.textContent = "No matching currencies.";
       row.appendChild(cell);
       body.appendChild(row);
     }
+
+    setText("currency-source-note", `Frankfurter reference rates · ${state.rates.date || "date not supplied"}`);
   }
 
-  async function loadCurrencies() {
-    const [currencies, rates] = await Promise.all([
-      D.getCurrencies(),
-      D.getRates("USD")
-    ]);
-
-    state.currencies = currencies;
-    state.rates = rates.rates;
-
-    fillCurrencySelectors();
-
-    text("rates-date", `REFERENCE DATE: ${rates.date}`);
-
-    renderCurrencyRows(
-      "currency-table",
-      Object.keys(currencies).sort(),
-      true
-    );
-
-    renderCurrencyRows(
-      "overview-currency-table",
-      selectedCurrencies,
-      false
-    );
-
-    updateTicker();
-    updateConverter();
-    updateDisplayValues();
+  function currencyName(code) {
+    try {
+      return new Intl.DisplayNames(["en"], { type: "currency" }).of(code) || code;
+    } catch {
+      return code;
+    }
   }
 
-  function updateTicker() {
-    const r = state.rates;
+  async function loadBitcoin() {
+    try {
+      state.bitcoin = await Data.getBitcoin();
+      const btc = state.bitcoin;
 
-    text("ticker-eur", r.EUR ? fmt(1 / r.EUR, 4) : "—");
-    text("ticker-gbp", r.GBP ? fmt(1 / r.GBP, 4) : "—");
-    text("ticker-pln", r.PLN ? fmt(r.PLN, 4) : "—");
+      const price = Data.formatMoney(btc.price, "USD", 2);
+      const cap = Data.formatCompact(btc.marketCap, "USD");
+      const volume = Data.formatCompact(btc.volume24h, "USD");
 
-    text("hero-eur", r.EUR ? fmt(1 / r.EUR, 4) : "—");
-    text("hero-gbp", r.GBP ? fmt(1 / r.GBP, 4) : "—");
+      setText("ticker-btc", price);
+      setText("hero-btc-price", price);
+      setText("btc-large-price", price);
+      setText("markets-btc-price", price);
+
+      setText("markets-btc-cap", cap);
+      setText("markets-btc-volume", volume);
+      setText("markets-btc-rank", btc.rank ? `#${btc.rank}` : "—");
+
+      setChange($("ticker-btc-change"), btc.change24h);
+      setChange($("hero-btc-change"), btc.change24h);
+      setChange($("btc-large-change"), btc.change24h);
+      setChange($("markets-btc-change"), btc.change24h);
+
+      return true;
+    } catch (error) {
+      console.error("Bitcoin:", error);
+      [
+        "ticker-btc",
+        "hero-btc-price",
+        "btc-large-price",
+        "markets-btc-price",
+        "markets-btc-cap",
+        "markets-btc-volume",
+        "markets-btc-rank"
+      ].forEach(id => setText(id, "Unavailable"));
+
+      setText("btc-history-status", "Bitcoin data unavailable.");
+      return false;
+    }
   }
 
-  function updateConverter() {
-    const amount = $("convert-amount");
-    const from = $("convert-from");
-    const to = $("convert-to");
-    const result = $("convert-result");
-
-    if (!amount || !from || !to || !result) return;
+  async function loadBitcoinHistory(days = 30) {
+    const chartIds = [
+      "bitcoin-chart",
+      "markets-btc-chart",
+      "history-btc-chart"
+    ];
 
     try {
-      if (!Object.keys(state.rates).length) {
-        result.textContent = "Rates unavailable";
+      const history = await Data.getBitcoinHistory(days);
+
+      if (!history.length) {
+        throw new Error("No historical observations were returned.");
+      }
+
+      const labels = history.map(item => Data.dateLabel(item.date));
+      const values = history.map(item => item.price);
+
+      chartIds.forEach(id => {
+        clearChartMessage(id);
+        renderLineChart(id, labels, values, "Bitcoin · USD");
+      });
+
+      setText("btc-history-status", `${history.length} observations`);
+    } catch (error) {
+      console.error("Bitcoin history:", error);
+
+      chartIds.forEach(id => {
+        showChartMessage(id, "Bitcoin historical data is currently unavailable.");
+      });
+
+      setText("btc-history-status", "History unavailable");
+    }
+  }
+
+  async function loadGold() {
+    try {
+      state.gold = await Data.getGoldLatest();
+
+      const price = state.gold.price;
+      setText("ticker-gold", `${formatNumber(price, 2)} PLN`);
+      setText("hero-gold-price", `${formatNumber(price, 2)} PLN`);
+      setText("gold-large-price", formatNumber(price, 2));
+
+      if (state.gold.change !== null && state.gold.previousPrice) {
+        const changePercent =
+          state.gold.change / state.gold.previousPrice * 100;
+
+        setChange($("gold-large-change"), changePercent);
+        setChange($("hero-gold-change"), changePercent);
+        setChange($("ticker-gold-change"), changePercent);
+      } else {
+        setText("gold-large-change", "Daily comparison unavailable");
+        setText("hero-gold-change", "—");
+        setText("ticker-gold-change", "—");
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Gold:", error);
+      setText("ticker-gold", "Unavailable");
+      setText("hero-gold-price", "Unavailable");
+      setText("gold-large-price", "Unavailable");
+      setText("gold-large-change", "Source unavailable");
+      return false;
+    }
+  }
+
+  async function loadGoldHistory() {
+    const chartIds = ["gold-chart", "history-gold-chart"];
+
+    try {
+      const history = await Data.getGoldHistory(30);
+
+      if (!history.length) {
+        throw new Error("No gold observations returned.");
+      }
+
+      const labels = history.map(item => Data.dateLabel(item.date));
+      const values = history.map(item => item.price);
+
+      chartIds.forEach(id => {
+        clearChartMessage(id);
+        renderLineChart(id, labels, values, "Gold · PLN per gram");
+      });
+    } catch (error) {
+      console.error("Gold history:", error);
+      chartIds.forEach(id => {
+        showChartMessage(id, "Gold historical data is currently unavailable.");
+      });
+    }
+  }
+
+  async function loadHistoryCharts() {
+    await Promise.allSettled([
+      loadBitcoinHistory(180),
+      loadGoldHistory()
+    ]);
+  }
+
+  async function loadEconomy(countryCode) {
+    const ids = [
+      "economy-gdp-growth",
+      "economy-inflation",
+      "economy-unemployment",
+      "economy-gdp-capita"
+    ];
+
+    ids.forEach(id => setText(id, "Loading…"));
+
+    const indicators = [
+      ["gdpGrowth", "economy-gdp-growth", "economy-gdp-growth-year", true],
+      ["inflation", "economy-inflation", "economy-inflation-year", true],
+      ["unemployment", "economy-unemployment", "economy-unemployment-year", true],
+      ["gdpPerCapita", "economy-gdp-capita", "economy-gdp-capita-year", false]
+    ];
+
+    const results = await Promise.allSettled(
+      indicators.map(([key]) =>
+        Data.getWorldBankIndicator(countryCode, Data.INDICATORS[key], 10)
+      )
+    );
+
+    const growthHistory = results[0].status === "fulfilled"
+      ? results[0].value
+      : [];
+
+    indicators.forEach(([key, valueId, yearId, percent], index) => {
+      const result = results[index];
+
+      if (result.status !== "fulfilled" || !result.value.length) {
+        setText(valueId, "Unavailable");
+        setText(yearId, "No observation");
         return;
       }
 
-      const converted = D.convert(
-        amount.value,
-        from.value,
-        to.value,
-        state.rates
+      const latest = result.value[result.value.length - 1];
+
+      setText(
+        valueId,
+        percent
+          ? Data.formatPercent(latest.value)
+          : Data.formatMoney(latest.value, "USD", 0)
       );
 
-      result.textContent = `${fmt(converted, 2)} ${to.value}`;
-    } catch (error) {
-      result.textContent = error.message;
-    }
-  }
-
-  function swapCurrencies() {
-    const from = $("convert-from");
-    const to = $("convert-to");
-    if (!from || !to) return;
-
-    const old = from.value;
-    from.value = to.value;
-    to.value = old;
-    updateConverter();
-  }
-
-  function setDisplayCurrency(code) {
-    if (!state.rates[code]) {
-      toast("No reference rate for this currency.");
-      return;
-    }
-
-    state.displayCurrency = code;
-
-    if ($("display-currency")) $("display-currency").value = code;
-    if ($("settings-currency")) $("settings-currency").value = code;
-
-    updateDisplayValues();
-    toast(`Display currency: ${code}`);
-  }
-
-  function updateDisplayValues() {
-    const code = state.displayCurrency;
-    const selectedRate = state.rates[code];
-    const plnRate = state.rates.PLN;
-
-    if (state.btc && selectedRate) {
-      const converted = state.btc.price * selectedRate;
-      text("hero-btc", money(converted, code));
-    }
-
-    if (state.gold && selectedRate && plnRate) {
-      const converted =
-        state.gold.pricePLNPerGram * selectedRate / plnRate;
-
-      text("hero-gold", `${fmt(converted, 2)} ${code}/g`);
-      text("gold-price", fmt(converted, 2));
-      text("gold-unit", `${code} / gram`);
-    }
-  }
-
-  function initCurrencyControls() {
-    ["convert-amount", "convert-from", "convert-to"].forEach(id => {
-      $(id)?.addEventListener("input", updateConverter);
-      $(id)?.addEventListener("change", updateConverter);
+      setText(yearId, `Latest available: ${latest.year}`);
     });
 
-    $("convert-button")?.addEventListener("click", updateConverter);
-    $("swap-currencies")?.addEventListener("click", swapCurrencies);
-
-    $("display-currency")?.addEventListener("change", event => {
-      setDisplayCurrency(event.target.value);
-    });
-
-    $("currency-search")?.addEventListener("input", event => {
-      const query = event.target.value.toLowerCase().trim();
-
-      document.querySelectorAll("#currency-table tr").forEach(row => {
-        row.hidden = !row.dataset.search?.includes(query);
-      });
-    });
-
-    $("calc-currency-button")?.addEventListener("click", () => {
-      try {
-        const result = D.convert(
-          $("calc-amount").value,
-          $("calc-from").value,
-          $("calc-to").value,
-          state.rates
-        );
-
-        text("calc-currency-result", `${fmt(result, 2)} ${$("calc-to").value}`);
-      } catch (error) {
-        text("calc-currency-result", error.message);
-      }
-    });
-  }
-
-  /* BITCOIN */
-
-  async function loadBitcoin() {
-    const quote = await D.getBitcoin();
-    state.btc = quote;
-
-    const change = quote.change24h;
-    const changeText = change === null
-      ? "Unavailable"
-      : `${change > 0 ? "+" : ""}${fmt(change, 2)}%`;
-
-    text("ticker-btc", money(quote.price, "USD"));
-    text("ticker-btc-change", changeText);
-    text("overview-btc", money(quote.price, "USD"));
-    text("bitcoin-price", money(quote.price, "USD"));
-    text("market-btc-price", money(quote.price, "USD"));
-
-    text("overview-change", changeText);
-    text("bitcoin-change", changeText);
-    text("market-btc-change", changeText);
-    text("hero-btc-change", changeText);
-
-    text("market-btc-cap", compactMoney(quote.marketCap));
-    text("market-btc-volume", compactMoney(quote.volume24h));
-    text("market-btc-updated", quote.updated || "Not supplied");
-    text("bitcoin-source", `CoinPaprika · ${quote.updated || "time unavailable"}`);
-
-    ["ticker-btc-change", "overview-change", "bitcoin-change",
-      "market-btc-change", "hero-btc-change"].forEach(id => {
-      const element = $(id);
-      if (!element || change === null) return;
-      element.classList.toggle("positive", change >= 0);
-      element.classList.toggle("negative", change < 0);
-    });
-
-    updateDisplayValues();
-
-    const history = await D.getBitcoinHistory(365);
-    state.btcHistory = history;
-
-    drawBitcoinChart("overview-chart", history.slice(-30));
-    drawBitcoinChart("bitcoin-chart", history);
-    drawBitcoinChart("market-chart", history);
-    drawHistoryCharts();
-  }
-
-  /* GOLD */
-
-  async function loadGold() {
-    const [latest, history] = await Promise.all([
-      D.getGoldLatest(),
-      D.getGoldHistory(90)
-    ]);
-
-    state.gold = latest;
-    state.goldHistory = history;
-
-    text("ticker-gold", `${fmt(latest.pricePLNPerGram, 2)} PLN/g`);
-    text("gold-source", `NBP · publication date: ${latest.date}`);
-
-    if (history.length > 1) {
-      const previous = history[history.length - 2].price;
-      const change = previous
-        ? (latest.pricePLNPerGram - previous) / previous * 100
-        : null;
-
-      const changeText = change === null
-        ? "—"
-        : `${change > 0 ? "+" : ""}${fmt(change, 2)}%`;
-
-      text("ticker-gold-change", changeText);
-      text("hero-gold-change", changeText);
-
-      ["ticker-gold-change", "hero-gold-change"].forEach(id => {
-        const element = $(id);
-        if (!element || change === null) return;
-        element.classList.toggle("positive", change >= 0);
-        element.classList.toggle("negative", change < 0);
-      });
-    }
-
-    if (history.length) {
-      drawChart(
-        "history-gold-chart",
-        history.map(item => item.date),
-        history.map(item => item.price),
-        "Gold · PLN per gram"
+    if (growthHistory.length) {
+      clearChartMessage("economy-chart");
+      renderLineChart(
+        "economy-chart",
+        growthHistory.map(item => String(item.year)),
+        growthHistory.map(item => item.value),
+        "GDP growth · %"
       );
+    } else {
+      showChartMessage("economy-chart", "GDP growth history is unavailable.");
     }
 
-    updateDisplayValues();
-    drawHistoryCharts();
-  }
-
-  /* ECONOMY */
-
-  function indicatorValue(item) {
-    if (!item || item.value === null) return "Unavailable";
-    if (item.unit === "USD") return money(item.value, "USD");
-    return `${fmt(item.value, 2)}%`;
-  }
-
-  function renderEconomy(result, countryName) {
-    const values = result.indicators;
-
-    text("econ-inflation", indicatorValue(values.inflation));
-    text("econ-inflation-year", values.inflation.year ? `YEAR ${values.inflation.year}` : "NO OBSERVATION");
-
-    text("econ-gdp", indicatorValue(values.gdp));
-    text("econ-gdp-year", values.gdp.year ? `YEAR ${values.gdp.year}` : "NO OBSERVATION");
-
-    text("econ-unemployment", indicatorValue(values.unemployment));
-    text("econ-unemployment-year", values.unemployment.year ? `YEAR ${values.unemployment.year}` : "NO OBSERVATION");
-
-    text("econ-gdppc", indicatorValue(values.gdppc));
-    text("econ-gdppc-year", values.gdppc.year ? `YEAR ${values.gdppc.year}` : "NO OBSERVATION");
-
-    text("economy-source", `WORLD BANK OPEN DATA · ${countryName || result.country}`);
-
-    if (result.country === "USA") {
-      text("overview-inflation", indicatorValue(values.inflation));
-      text("overview-gdp", indicatorValue(values.gdp));
-      text("overview-unemployment", indicatorValue(values.unemployment));
-      text("overview-gdppc", indicatorValue(values.gdppc));
-      text("overview-country", "UNITED STATES");
-
-      const years = Object.values(values)
-        .map(item => item.year)
-        .filter(Boolean);
-
-      text(
-        "overview-economy-source",
-        years.length
-          ? `WORLD BANK · OBSERVATION YEARS: ${[...new Set(years)].join(", ")}`
-          : "WORLD BANK · NO OBSERVATIONS"
-      );
-    }
-  }
-
-  async function loadEconomy(country, countryName) {
-    const result = await D.getCountryEconomy(country);
-    renderEconomy(result, countryName);
-    return result;
+    setText(
+      "economy-source-note",
+      `World Bank · ${Data.COUNTRY_NAMES[countryCode] || countryCode}. Latest available observation for each indicator; years may differ.`
+    );
   }
 
   async function loadAtlasCountry(code, name) {
-    const profile = $("atlas-country-profile");
-    if (profile) profile.textContent = "Loading economic observations…";
+    const profileElement = $("atlas-country-profile");
+    if (!profileElement) return;
+
+    profileElement.textContent = "Loading World Bank indicators…";
 
     try {
-      const result = await D.getCountryEconomy(code);
-      const grid = document.createElement("div");
-      grid.className = "stat-grid";
+      const profile = await Data.getCountryProfile(code);
+      const labels = {
+        gdpGrowth: "GDP growth",
+        inflation: "Inflation",
+        unemployment: "Unemployment",
+        gdpPerCapita: "GDP per capita"
+      };
 
-      Object.values(result.indicators).forEach(item => {
-        const card = document.createElement("div");
-        card.className = "stat-card";
+      profileElement.replaceChildren();
 
-        const label = document.createElement("span");
-        label.textContent = item.label;
+      Object.entries(labels).forEach(([key, label]) => {
+        const latest = profile.latest[key];
+        const row = document.createElement("div");
+        row.className = "profile-metric";
+
+        const title = document.createElement("span");
+        title.textContent = label;
 
         const value = document.createElement("strong");
-        value.textContent = indicatorValue(item);
 
-        const year = document.createElement("small");
-        year.textContent = item.year ? `Observation year: ${item.year}` : "No observation";
+        if (!latest) {
+          value.textContent = "No data";
+        } else if (key === "gdpPerCapita") {
+          value.textContent = `${Data.formatMoney(latest.value, "USD", 0)} · ${latest.year}`;
+        } else {
+          value.textContent = `${formatNumber(latest.value, 2)}% · ${latest.year}`;
+        }
 
-        card.append(label, value, year);
-        grid.appendChild(card);
+        row.append(title, value);
+        profileElement.appendChild(row);
       });
 
-      const source = document.createElement("p");
-      source.className = "source-line";
-      source.textContent = "Source: World Bank Open Data";
-
-      if (profile) {
-        profile.replaceChildren(grid, source);
+      if (!Object.values(profile.latest).some(Boolean)) {
+        profileElement.textContent =
+          `No World Bank observations are available for ${name}.`;
       }
     } catch (error) {
-      if (profile) profile.textContent = `Economic data unavailable: ${error.message}`;
+      console.error("Atlas country profile:", error);
+      profileElement.textContent =
+        "Country information could not be loaded. Please try again later.";
     }
   }
 
   function initEconomy() {
     $("economy-country")?.addEventListener("change", event => {
-      const option = event.target.selectedOptions[0];
-      loadEconomy(event.target.value, option?.textContent)
-        .catch(error => toast(`Economy data unavailable: ${error.message}`));
+      loadEconomy(event.target.value);
     });
   }
 
-  /* EXCHANGES */
-
-  function safeLink(value) {
-    if (!value) return null;
-    try {
-      const url = new URL(value);
-      return url.protocol === "https:" ? url.href : null;
-    } catch {
-      return null;
-    }
+  function initCurrencySearch() {
+    $("currency-search")?.addEventListener("input", renderCurrencyTable);
   }
 
-  function renderExchanges() {
-    const body = $("exchange-table");
-    if (!body) return;
+  function initChartPeriods() {
+    document.querySelectorAll('[data-chart="market"] [data-range]').forEach(button => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll('[data-chart="market"] [data-range]').forEach(item => {
+          item.classList.toggle("selected", item === button);
+        });
 
-    const query = ($("exchange-search")?.value || "").trim().toLowerCase();
-    const rows = state.exchanges.filter(item =>
-      item.name.toLowerCase().includes(query)
-    );
+        const range = button.dataset.range;
+        const days = {
+          "1D": 7,
+          "1W": 7,
+          "1M": 30,
+          "3M": 90,
+          "1Y": 365,
+          "ALL": 365
+        }[range] || 30;
 
-    body.replaceChildren();
-
-    if (!rows.length) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 3;
-      cell.textContent = "No matching exchanges found.";
-      row.appendChild(cell);
-      body.appendChild(row);
-      return;
-    }
-
-    rows.slice(0, 150).forEach(item => {
-      const row = document.createElement("tr");
-      const name = document.createElement("td");
-      const website = document.createElement("td");
-      const volume = document.createElement("td");
-
-      name.textContent = item.name;
-
-      const link = safeLink(item.website);
-      if (link) {
-        const anchor = document.createElement("a");
-        anchor.href = link;
-        anchor.target = "_blank";
-        anchor.rel = "noopener noreferrer";
-        anchor.textContent = "Visit website ↗";
-        website.appendChild(anchor);
-      } else {
-        website.textContent = "Not listed";
-      }
-
-      volume.textContent = item.volume === null
-        ? "Unavailable"
-        : money(item.volume, "USD");
-
-      row.append(name, website, volume);
-      body.appendChild(row);
+        loadBitcoinHistory(days);
+      });
     });
   }
-
-  async function loadExchanges() {
-    state.exchanges = await D.getExchanges();
-    renderExchanges();
-  }
-
-  /* CALCULATORS */
-
-  function readNumber(id, minimum = 0) {
-    const value = number($(id)?.value);
-    if (value === null || value < minimum) {
-      throw new Error("Please enter a valid number.");
-    }
-    return value;
-  }
-
-  function calculateInterest() {
-    try {
-      const principal = readNumber("principal");
-      const rate = readNumber("interest-rate") / 100;
-      const years = readNumber("interest-years");
-      const frequency = readNumber("compound-period", 1);
-
-      const total = principal * Math.pow(
-        1 + rate / frequency,
-        frequency * years
-      );
-
-      text("interest-result", money(total, "USD"));
-    } catch (error) {
-      text("interest-result", error.message);
-    }
-  }
-
-  function calculateInflation() {
-    try {
-      const amount = readNumber("inflation-amount");
-      const rate = number($("inflation-rate")?.value);
-
-      if (rate === null || rate <= -100) {
-        throw new Error("Inflation must be greater than -100%.");
-      }
-
-      const years = readNumber("inflation-years");
-      const result = amount * Math.pow(1 + rate / 100, years);
-
-      text("inflation-result", money(result, "USD"));
-    } catch (error) {
-      text("inflation-result", error.message);
-    }
-  }
-
-  function initCalculators() {
-    $("interest-button")?.addEventListener("click", calculateInterest);
-    $("inflation-button")?.addEventListener("click", calculateInflation);
-  }
-
-  /* SEARCH AND SETTINGS */
-
-  const sections = [
-    ["Overview", "overview", "home dashboard main"],
-    ["Global Atlas", "atlas", "world map globe countries"],
-    ["Currencies", "currencies", "exchange rates money"],
-    ["Markets & Bitcoin", "markets", "crypto bitcoin markets"],
-    ["Economy", "economy", "inflation gdp unemployment"],
-    ["Calculators", "calculators", "interest conversion inflation"],
-    ["Historical Records", "history", "history archive gold"],
-    ["Exchanges", "exchanges", "trading exchange directory"]
-  ];
 
   function initDialogs() {
     const searchDialog = $("search-dialog");
     const settingsDialog = $("settings-dialog");
 
-    $("search-button")?.addEventListener("click", () => {
-      if (searchDialog?.showModal) {
+    $("search-open")?.addEventListener("click", () => {
+      if (typeof searchDialog?.showModal === "function") {
         searchDialog.showModal();
         $("global-search")?.focus();
       }
     });
 
-    $("settings-button")?.addEventListener("click", () => {
-      if (settingsDialog?.showModal) {
-        $("settings-currency").value = state.displayCurrency;
+    $("settings-open")?.addEventListener("click", () => {
+      if (typeof settingsDialog?.showModal === "function") {
         settingsDialog.showModal();
       }
     });
 
-    $("settings-save")?.addEventListener("click", () => {
-      setDisplayCurrency($("settings-currency").value);
-      settingsDialog.close();
-    });
-
-    document.querySelectorAll("[data-close-dialog]").forEach(button => {
-      button.addEventListener("click", () => {
-        $(button.dataset.closeDialog)?.close();
-      });
-    });
-
     $("global-search")?.addEventListener("input", event => {
-      const query = event.target.value.trim().toLowerCase();
-      const results = $("search-results");
-      if (!results) return;
+      renderSearchResults(event.target.value);
+    });
 
-      results.replaceChildren();
+    $("save-settings")?.addEventListener("click", () => {
+      const currency = $("settings-currency")?.value || "USD";
+      const interval = Number($("refresh-interval")?.value || 300000);
 
-      const matches = sections.filter(item =>
-        `${item[0]} ${item[2]}`.toLowerCase().includes(query)
-      );
+      state.displayCurrency = currency;
+      state.refreshInterval = interval;
 
-      matches.forEach(item => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = item[0];
-        button.addEventListener("click", () => {
-          switchPage(item[1]);
-          searchDialog.close();
-        });
-        results.appendChild(button);
-      });
+      if ($("display-currency")) $("display-currency").value = currency;
 
-      if (query && !matches.length) {
-        const empty = document.createElement("p");
-        empty.textContent = "No matching archive section.";
-        results.appendChild(empty);
+      restartRefreshTimer();
+      settingsDialog?.close();
+
+      showToast("Preferences applied.");
+    });
+
+    $("display-currency")?.addEventListener("change", event => {
+      state.displayCurrency = event.target.value;
+      if ($("settings-currency")) {
+        $("settings-currency").value = event.target.value;
       }
+    });
+
+    $("atlas-reset")?.addEventListener("click", () => {
+      window.ArchiveGlobe?.resetAtlas();
     });
   }
 
-  /* DATE AND STARTUP */
+  const searchablePages = [
+    ["Overview", "overview"],
+    ["Global Atlas", "atlas"],
+    ["Currencies", "currencies"],
+    ["Markets and Bitcoin", "markets"],
+    ["World Economy", "economy"],
+    ["Calculators", "calculators"],
+    ["Historical Records", "history"],
+    ["Exchanges", "exchanges"]
+  ];
 
-  function updateDate() {
-    text(
+  function renderSearchResults(query) {
+    const container = $("search-results");
+    if (!container) return;
+
+    container.replaceChildren();
+
+    const normalized = query.trim().toLowerCase();
+
+    if (!normalized) return;
+
+    const results = searchablePages.filter(([name]) =>
+      name.toLowerCase().includes(normalized)
+    );
+
+    if (!results.length) {
+      const message = document.createElement("p");
+      message.className = "source-note";
+      message.textContent = "No matching archive sections.";
+      container.appendChild(message);
+      return;
+    }
+
+    results.forEach(([name, page]) => {
+      const button = document.createElement("button");
+      button.className = "search-result";
+      button.type = "button";
+      button.textContent = name;
+
+      button.addEventListener("click", () => {
+        $("search-dialog")?.close();
+        navigate(page);
+      });
+
+      container.appendChild(button);
+    });
+  }
+
+  function initSettings() {
+    if ($("refresh-interval")) {
+      $("refresh-interval").value = String(state.refreshInterval);
+    }
+
+    if ($("settings-currency")) {
+      $("settings-currency").value = state.displayCurrency;
+    }
+  }
+
+  function updateClock() {
+    const now = new Date();
+
+    setText(
       "current-date",
-      new Date().toLocaleDateString("en-GB", {
+      new Intl.DateTimeFormat("en-GB", {
         weekday: "short",
         day: "2-digit",
         month: "short",
         year: "numeric"
-      }).toUpperCase()
+      }).format(now).toUpperCase()
     );
-
-    text("footer-year", `© ${new Date().getFullYear()}`);
   }
 
-  async function refreshBitcoin() {
-    const quote = await safely("Bitcoin", loadBitcoin);
-    return quote;
+  async function refreshData() {
+    if (state.loading) return;
+
+    state.loading = true;
+    setStatus("Updating data…");
+
+    try {
+      const results = await Promise.allSettled([
+        loadRates(),
+        loadBitcoin(),
+        loadGold()
+      ]);
+
+      const successful = results.filter(
+        result => result.status === "fulfilled" && result.value === true
+      ).length;
+
+      if (successful === results.length) {
+        setStatus(`Updated ${new Date().toLocaleTimeString()}`);
+      } else if (successful > 0) {
+        setStatus(`${successful} of ${results.length} sources available`);
+      } else {
+        setStatus("Data sources unavailable");
+      }
+
+      if (state.page === "overview" || state.page === "markets") {
+        await loadBitcoinHistory(30);
+      }
+
+      await loadGoldHistory();
+    } finally {
+      state.loading = false;
+    }
   }
 
-  async function loadBitcoin() {
-    const quote = await D.getBitcoin();
-    state.btc = quote;
+  function restartRefreshTimer() {
+    if (state.refreshTimer) {
+      window.clearInterval(state.refreshTimer);
+    }
 
-    const change = quote.change24h;
-    const changeText = change === null
-      ? "Unavailable"
-      : `${change > 0 ? "+" : ""}${fmt(change, 2)}%`;
-
-    text("ticker-btc", money(quote.price, "USD"));
-    text("ticker-btc-change", changeText);
-    text("overview-btc", money(quote.price, "USD"));
-    text("bitcoin-price", money(quote.price, "USD"));
-    text("market-btc-price", money(quote.price, "USD"));
-    text("overview-change", changeText);
-    text("bitcoin-change", changeText);
-    text("market-btc-change", changeText);
-    text("hero-btc-change", changeText);
-    text("market-btc-cap", compactMoney(quote.marketCap));
-    text("market-btc-volume", compactMoney(quote.volume24h));
-    text("market-btc-updated", quote.updated || "Not supplied");
-    text("bitcoin-source", `CoinPaprika · ${quote.updated || "timestamp unavailable"}`);
-
-    const history = await D.getBitcoinHistory(365);
-    state.btcHistory = history;
-
-    drawBitcoinChart("overview-chart", history.slice(-30));
-    drawBitcoinChart("bitcoin-chart", history);
-    drawBitcoinChart("market-chart", history);
-    drawHistoryCharts();
-
-    updateDisplayValues();
-    return quote;
+    state.refreshTimer = window.setInterval(
+      refreshData,
+      state.refreshInterval
+    );
   }
 
-  async function loadAll() {
-    const tasks = [
-      safely("Currency rates", async () => {
-        await loadCurrencies();
-      }),
-      safely("Bitcoin", async () => {
-        await loadBitcoin();
-      }),
-      safely("NBP gold", async () => {
-        await loadGold();
-      }),
-      safely("World Bank USA", async () => {
-        const result = await D.getCountryEconomy("USA");
-        renderEconomy(result, "United States");
-      }),
-      safely("Exchange directory", async () => {
-        await loadExchanges();
-      })
-    ];
+  function init() {
+    updateClock();
+    window.setInterval(updateClock, 60000);
 
-    await Promise.all(tasks);
-    updateDate();
-  }
-
-  function initEvents() {
     initNavigation();
-    initChartButtons();
-    initCurrencyControls();
-    initEconomy();
+    initCurrencySelects();
+    initConverter();
     initCalculators();
+    initCurrencySearch();
+    initChartPeriods();
     initDialogs();
-
-    $("exchange-search")?.addEventListener("input", renderExchanges);
-
-    $("display-currency")?.addEventListener("change", event => {
-      setDisplayCurrency(event.target.value);
-    });
-  }
-
-  function startRefresh() {
-    if (state.refreshTimer) clearInterval(state.refreshTimer);
-
-    state.refreshTimer = setInterval(async () => {
-      await safely("Bitcoin", loadBitcoin);
-    }, 5 * 60 * 1000);
-
-    setInterval(() => {
-      safely("Currency rates", loadCurrencies);
-    }, 60 * 60 * 1000);
-
-    setInterval(() => {
-      safely("NBP gold", loadGold);
-    }, 60 * 60 * 1000);
-  }
-
-  async function init() {
-    updateDate();
-    initEvents();
-
-    window.ArchiveApp = Object.freeze({
-      switchPage,
-      loadAtlasCountry,
-      refresh: loadAll
-    });
+    initEconomy();
+    initSettings();
 
     window.ArchiveGlobe?.initHero();
 
-    await loadAll();
-    startRefresh();
+    $("economy-country") && loadEconomy($("economy-country").value);
+
+    refreshData();
+    restartRefreshTimer();
 
     console.info("The Monetary Archive initialized.");
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  window.ArchiveApp = Object.freeze({
+    navigate,
+    loadAtlasCountry,
+    refreshData
+  });
 
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
 })();
