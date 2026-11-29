@@ -1,208 +1,177 @@
 
 (() => {
-  "use strict";
-
-  const BASE = {
-    fx: "https://api.frankfurter.dev/v1",
-    nbp: "https://api.nbp.pl/api",
-    crypto: "https://api.coinpaprika.com/v1",
-    world: "https://api.worldbank.org/v2"
+  const API = {
+    rates: 'https://api.frankfurter.dev/v1/latest?base=EUR',
+    gold: 'https://api.nbp.pl/api/cenyzlota/last/30/?format=json',
+    btc: 'https://api.coinpaprika.com/v1/tickers/btc-bitcoin?quotes=USD',
+    btcHistory: 'https://api.coinpaprika.com/v1/coins/btc-bitcoin/ohlcv/historical?start=',
+    world: 'https://api.worldbank.org/v2/country'
   };
-
-  const currencies = [
-    "USD", "EUR", "GBP", "CHF", "JPY", "PLN", "CAD", "AUD",
-    "CNY", "INR", "BRL", "SEK", "NOK", "DKK", "CZK", "HUF"
-  ];
 
   const state = {
-    rates: {},
-    rateDate: null,
-    gold: null,
-    goldHistory: [],
-    bitcoin: null,
-    bitcoinHistory: [],
+    rates: null,
+    gold: [],
+    btc: null,
+    btcHistory: [],
     errors: {},
-    updated: null
+    loadedAt: null
   };
 
-  async function get(url, source, timeout = 15000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
+  async function get(url, key) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
 
     try {
       const response = await fetch(url, {
-        signal: controller.signal,
-        cache: "no-store",
-        headers: { Accept: "application/json" }
+        signal: ctrl.signal,
+        headers: { Accept: 'application/json' }
       });
 
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        throw new Error('HTTP ' + response.status);
+      }
+
       return await response.json();
     } catch (error) {
-      state.errors[source] = error.name === "AbortError"
-        ? "Request timed out"
-        : error.message;
-      throw error;
+      state.errors[key] = error.message;
+      return null;
     } finally {
       clearTimeout(timer);
     }
   }
 
   async function loadRates() {
-    const data = await get(`${BASE.fx}/latest?base=EUR`, "Exchange rates");
+    const data = await get(API.rates, 'rates');
 
-    if (!data || !data.rates || !data.date) {
-      throw new Error("Invalid exchange-rate response");
+    if (data?.rates) {
+      state.rates = {
+        ...data.rates,
+        EUR: 1,
+        date: data.date
+      };
     }
 
-    state.rates = { ...data.rates, EUR: 1 };
-    state.rateDate = data.date;
-    return data;
-  }
-
-  function convert(amount, from, to) {
-    const n = Number(amount);
-    if (!Number.isFinite(n)) return null;
-    if (from === to) return n;
-
-    const a = state.rates[from];
-    const b = state.rates[to];
-
-    if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
-    return n / a * b;
+    return state.rates;
   }
 
   async function loadGold() {
-    const rows = await get(
-      `${BASE.nbp}/cenyzlota/last/30/?format=json`,
-      "Gold"
-    );
+    const data = await get(API.gold, 'gold');
 
-    if (!Array.isArray(rows) || !rows.length) {
-      throw new Error("No gold data returned");
+    if (Array.isArray(data)) {
+      state.gold = data.map(item => ({
+        date: item.data,
+        value: Number(item.cena)
+      }));
     }
-
-    state.goldHistory = rows.map(row => ({
-      date: row.data,
-      pricePLN: Number(row.cena)
-    })).filter(row => Number.isFinite(row.pricePLN));
-
-    const latest = state.goldHistory[state.goldHistory.length - 1];
-
-    state.gold = {
-      pricePLN: latest.pricePLN,
-      date: latest.date,
-      source: "Narodowy Bank Polski"
-    };
 
     return state.gold;
   }
 
   async function loadBitcoin() {
-    const data = await get(
-      `${BASE.crypto}/tickers/btc-bitcoin?quotes=USD`,
-      "Bitcoin"
-    );
+    const data = await get(API.btc, 'bitcoin');
 
-    const q = data && data.quotes && data.quotes.USD;
-    if (!q || !Number.isFinite(Number(q.price))) {
-      throw new Error("Bitcoin quote is unavailable");
+    if (data?.quotes?.USD) {
+      state.btc = {
+        price: Number(data.quotes.USD.price),
+        change: Number(data.quotes.USD.percent_change_24h),
+        cap: Number(data.quotes.USD.market_cap),
+        volume: Number(data.quotes.USD.volume_24h),
+        name: data.name
+      };
     }
 
-    state.bitcoin = {
-      priceUSD: Number(q.price),
-      change24h: Number(q.percent_change_24h),
-      change7d: Number(q.percent_change_7d),
-      marketCapUSD: Number(q.market_cap),
-      volumeUSD: Number(q.volume_24h),
-      updated: data.last_updated,
-      source: "CoinPaprika"
-    };
-
-    return state.bitcoin;
+    return state.btc;
   }
 
-  async function loadBitcoinHistory(days = 30) {
-    const start = new Date();
-    start.setDate(start.getDate() - days);
-    const date = start.toISOString().slice(0, 10);
+  async function loadBitcoinHistory() {
+    const from = new Date(
+      Date.now() - 30 * 86400000
+    ).toISOString().slice(0, 10);
 
-    const url = `${BASE.crypto}/tickers/btc-bitcoin/historical?start=${date}&interval=24h&quote=usd`;
-    const rows = await get(url, "Bitcoin history");
+    const data = await get(
+      API.btcHistory + from,
+      'bitcoinHistory'
+    );
 
-    if (!Array.isArray(rows)) throw new Error("Invalid history response");
+    if (Array.isArray(data)) {
+      state.btcHistory = data
+        .map(item => ({
+          date: item.time_open,
+          price: Number(item.close)
+        }))
+        .filter(item => Number.isFinite(item.price));
+    }
 
-    state.bitcoinHistory = rows.map(row => ({
-      date: row.timestamp,
-      priceUSD: Number(row.price)
-    })).filter(row => Number.isFinite(row.priceUSD));
-
-    return state.bitcoinHistory;
+    return state.btcHistory;
   }
 
-  async function loadEconomy(countryCode) {
+  async function loadEconomy(code = 'USA') {
     const indicators = {
-      inflation: "FP.CPI.TOTL.ZG",
-      gdpGrowth: "NY.GDP.MKTP.KD.ZG",
-      unemployment: "SL.UEM.TOTL.ZS",
-      gdpPerCapita: "NY.GDP.PCAP.CD"
+      inflation: 'FP.CPI.TOTL.ZG',
+      gdp: 'NY.GDP.MKTP.KD.ZG',
+      unemployment: 'SL.UEM.TOTL.ZS',
+      perCapita: 'NY.GDP.PCAP.CD'
     };
 
-    const result = {};
+    const output = {};
 
-    await Promise.all(Object.entries(indicators).map(async ([name, code]) => {
-      try {
-        const url = `${BASE.world}/country/${encodeURIComponent(countryCode)}/indicator/${code}?format=json&per_page=20`;
-        const response = await get(url, `World Bank ${name}`);
-        const rows = response && response[1];
-        const latest = Array.isArray(rows)
-          ? rows.find(row => row.value !== null)
+    await Promise.all(
+      Object.entries(indicators).map(async ([key, indicator]) => {
+        const data = await get(
+          `${API.world}/${code}/indicator/${indicator}?format=json&per_page=8`,
+          `${code}_${key}`
+        );
+
+        const rows = Array.isArray(data?.[1])
+          ? data[1].filter(item => item.value !== null)
+          : [];
+
+        output[key] = rows[0]
+          ? {
+              value: Number(rows[0].value),
+              year: rows[0].date
+            }
           : null;
+      })
+    );
 
-        result[name] = latest ? {
-          value: Number(latest.value),
-          year: latest.date,
-          source: "World Bank",
-          indicator: code
-        } : null;
-      } catch {
-        result[name] = null;
-      }
-    }));
-
-    return result;
+    return output;
   }
 
   async function refresh() {
     state.errors = {};
 
-    const tasks = await Promise.allSettled([
+    await Promise.all([
       loadRates(),
       loadGold(),
       loadBitcoin(),
-      loadBitcoinHistory(30)
+      loadBitcoinHistory()
     ]);
 
-    state.updated = new Date().toISOString();
+    state.loadedAt = new Date();
 
-    return {
-      tasks,
-      errors: { ...state.errors },
-      state
-    };
+    return state;
+  }
+
+  function convert(amount, from, to) {
+    if (!state.rates || !Number.isFinite(Number(amount))) {
+      return null;
+    }
+
+    const fromRate = from === 'EUR' ? 1 : state.rates[from];
+    const toRate = to === 'EUR' ? 1 : state.rates[to];
+
+    if (!fromRate || !toRate) {
+      return null;
+    }
+
+    return Number(amount) / fromRate * toRate;
   }
 
   window.ArchiveData = {
-    BASE,
-    currencies,
     state,
-    get,
-    loadRates,
-    convert,
-    loadGold,
-    loadBitcoin,
-    loadBitcoinHistory,
+    refresh,
     loadEconomy,
-    refresh
+    convert
   };
 })();
