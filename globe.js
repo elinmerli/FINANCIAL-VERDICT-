@@ -1,156 +1,285 @@
-// js/globe.js
 
-import { CONFIG, fetchJSON } from "./config.js";
+"use strict";
 
-let globeInstances = {};
-let countryFeatures = null;
-let resizeObservers = [];
+/*
+  THE MONETARY ARCHIVE
+  globe.js — interactive 3D globe
 
-async function getCountryFeatures() {
-  if (countryFeatures) return countryFeatures;
+  Uses:
+  - globe.gl
+  - TopoJSON client
+  - world-atlas public geography data
+*/
 
-  if (!window.topojson) {
-    throw new Error("TopoJSON library is unavailable.");
-  }
+(() => {
+  const WORLD_URL =
+    "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
 
-  const world = await fetchJSON(CONFIG.api.countries);
-  const object = world.objects?.countries;
-
-  if (!object) {
-    throw new Error("World map data is unavailable.");
-  }
-
-  countryFeatures = window.topojson.feature(world, object).features;
-  return countryFeatures;
-}
-
-function setCountryName(feature) {
-  return feature?.properties?.name || "Selected country";
-}
-
-function setupGlobe(target, element) {
-  const countries = countryFeatures;
-
-  const globe = window.Globe()(element)
-    .backgroundColor("rgba(0,0,0,0)")
-    .globeImageUrl("https://unpkg.com/three-globe/example/img/earth-night.jpg")
-    .bumpImageUrl("https://unpkg.com/three-globe/example/img/earth-topology.png")
-    .showAtmosphere(true)
-    .atmosphereColor("#bd9250")
-    .atmosphereAltitude(.16)
-    .polygonsData(countries)
-    .polygonCapColor(() => "rgba(180,135,65,.13)")
-    .polygonSideColor(() => "rgba(180,135,65,.10)")
-    .polygonStrokeColor(() => "rgba(211,171,105,.48)")
-    .polygonAltitude(.006)
-    .onPolygonHover(feature => {
-      element.style.cursor = feature ? "pointer" : "grab";
-    })
-    .onPolygonClick(feature => {
-      if (!feature) return;
-
-      const name = setCountryName(feature);
-      const code = feature.id ? String(feature.id) : "";
-
-      if (target === "atlas") {
-        const info = document.getElementById("atlas-country-info");
-        const details = document.getElementById("atlas-country-details");
-        const codeLabel = document.getElementById("atlas-country-code");
-
-        if (info) info.textContent = name;
-        if (codeLabel) codeLabel.textContent = code || "—";
-        if (details) {
-          details.textContent =
-            `${name} selected. Choose the country from the economic selector to load its official indicators.`;
-        }
-
-        window.dispatchEvent(new CustomEvent("archive-country-selected", {
-          detail: { name, code, feature }
-        }));
-      }
-    });
-
-  const controls = globe.controls();
-  controls.autoRotate = true;
-  controls.autoRotateSpeed = target === "hero" ? .22 : .35;
-  controls.enableZoom = true;
-  controls.enablePan = false;
-
-  if (target === "hero") {
-    globe.pointOfView({ lat: 25, lng: 15, altitude: 2.0 }, 0);
-  } else {
-    globe.pointOfView({ lat: 25, lng: 15, altitude: 2.2 }, 0);
-  }
-
-  const resize = () => {
-    const width = element.clientWidth;
-    const height = element.clientHeight;
-
-    if (width > 0 && height > 0) {
-      globe.width(width);
-      globe.height(height);
-    }
+  const countryCodes = {
+    "United States of America": "USA",
+    "United States": "USA",
+    "Poland": "POL",
+    "Germany": "DEU",
+    "France": "FRA",
+    "United Kingdom": "GBR",
+    "Japan": "JPN",
+    "China": "CHN",
+    "India": "IND",
+    "Brazil": "BRA",
+    "Canada": "CAN",
+    "Italy": "ITA",
+    "Spain": "ESP",
+    "Australia": "AUS",
+    "Switzerland": "CHE",
+    "Netherlands": "NLD",
+    "Belgium": "BEL",
+    "Austria": "AUT",
+    "Portugal": "PRT",
+    "Sweden": "SWE",
+    "Norway": "NOR",
+    "Finland": "FIN",
+    "Denmark": "DNK",
+    "Ireland": "IRL",
+    "Greece": "GRC",
+    "Turkey": "TUR",
+    "Ukraine": "UKR",
+    "Mexico": "MEX",
+    "Argentina": "ARG",
+    "Chile": "CHL",
+    "South Africa": "ZAF",
+    "Egypt": "EGY",
+    "Nigeria": "NGA",
+    "Kenya": "KEN",
+    "Saudi Arabia": "SAU",
+    "United Arab Emirates": "ARE",
+    "Israel": "ISR",
+    "South Korea": "KOR",
+    "Republic of Korea": "KOR",
+    "Indonesia": "IDN",
+    "Thailand": "THA",
+    "Vietnam": "VNM",
+    "New Zealand": "NZL",
+    "Russia": "RUS",
+    "Russian Federation": "RUS",
+    "Czechia": "CZE",
+    "Czech Republic": "CZE",
+    "Romania": "ROU",
+    "Hungary": "HUN",
+    "Bulgaria": "BGR",
+    "Slovakia": "SVK",
+    "Croatia": "HRV",
+    "Serbia": "SRB",
+    "Iceland": "ISL",
+    "Luxembourg": "LUX",
+    "Singapore": "SGP",
+    "Pakistan": "PAK",
+    "Bangladesh": "BGD",
+    "Philippines": "PHL",
+    "Malaysia": "MYS",
+    "Peru": "PER",
+    "Colombia": "COL",
+    "Morocco": "MAR",
+    "Algeria": "DZA",
+    "Tunisia": "TUN",
+    "Ethiopia": "ETH",
+    "Ghana": "GHA"
   };
 
-  resize();
+  const instances = new Map();
+  let worldFeatures = null;
+  let worldPromise = null;
+  let selectedCountry = null;
 
-  const observer = new ResizeObserver(resize);
-  observer.observe(element);
-  resizeObservers.push(observer);
-
-  globeInstances[target] = globe;
-  return globe;
-}
-
-export async function initGlobe(target = "hero") {
-  if (globeInstances[target]) return globeInstances[target];
-
-  const element = document.getElementById(
-    target === "hero" ? "hero-globe" : "atlas-globe"
-  );
-
-  if (!element) {
-    throw new Error(`Globe container "${target}" was not found.`);
+  function getElement(id) {
+    return document.getElementById(id);
   }
 
-  if (typeof window.Globe !== "function") {
-    throw new Error("Globe library did not load. Check your internet connection.");
+  async function loadWorld() {
+    if (worldFeatures) return worldFeatures;
+    if (worldPromise) return worldPromise;
+
+    worldPromise = (async () => {
+      if (typeof window.topojson === "undefined") {
+        throw new Error("TopoJSON library has not loaded.");
+      }
+
+      const response = await fetch(WORLD_URL, { cache: "force-cache" });
+
+      if (!response.ok) {
+        throw new Error(`World map request failed (${response.status}).`);
+      }
+
+      const topology = await response.json();
+      const object = topology.objects.countries;
+
+      worldFeatures = window.topojson.feature(topology, object).features;
+
+      return worldFeatures;
+    })();
+
+    try {
+      return await worldPromise;
+    } catch (error) {
+      worldPromise = null;
+      throw error;
+    }
   }
 
-  await getCountryFeatures();
-  return setupGlobe(target, element);
-}
-
-export async function initHeroGlobe() {
-  try {
-    return await initGlobe("hero");
-  } catch (error) {
-    console.error("Hero globe:", error);
-    return null;
+  function countryName(feature) {
+    return feature?.properties?.name || "Unknown country";
   }
-}
 
-export async function initAtlasGlobe() {
-  try {
-    return await initGlobe("atlas");
-  } catch (error) {
-    console.error("Atlas globe:", error);
+  function countryCode(feature) {
+    const name = countryName(feature);
+    return countryCodes[name] || null;
+  }
 
-    const info = document.getElementById("atlas-country-info");
-    if (info) {
-      info.textContent = "The globe could not load. Check your connection and reload.";
+  function notifyCountry(feature) {
+    const name = countryName(feature);
+    const code = countryCode(feature);
+
+    selectedCountry = { name, code };
+
+    const nameElement = getElement("atlas-selected-country");
+    const codeElement = getElement("atlas-country-code");
+    const profileElement = getElement("atlas-country-profile");
+
+    if (nameElement) nameElement.textContent = name.toUpperCase();
+    if (codeElement) codeElement.textContent = code || "CODE UNAVAILABLE";
+
+    if (profileElement) {
+      if (!code) {
+        profileElement.textContent =
+          "The selected territory is not currently mapped to a World Bank country code.";
+      } else {
+        profileElement.textContent = "Loading official economic indicators…";
+      }
     }
 
-    return null;
+    if (typeof window.ArchiveApp?.loadAtlasCountry === "function" && code) {
+      window.ArchiveApp.loadAtlasCountry(code, name);
+    }
   }
-}
 
-export function pauseGlobe(target) {
-  const globe = globeInstances[target];
-  if (globe) globe.controls().autoRotate = false;
-}
+  function makeGlobe(container, features, options = {}) {
+    if (typeof window.Globe !== "function") {
+      throw new Error("Globe.gl library has not loaded.");
+    }
 
-export function resumeGlobe(target) {
-  const globe = globeInstances[target];
-  if (globe) globe.controls().autoRotate = true;
-}
+    const isHero = options.hero === true;
+
+    const globe = window.Globe()(container)
+      .width(container.clientWidth)
+      .height(container.clientHeight)
+      .backgroundColor("rgba(0,0,0,0)")
+      .globeImageUrl(
+        "https://unpkg.com/three-globe/example/img/earth-night.jpg"
+      )
+      .bumpImageUrl(
+        "https://unpkg.com/three-globe/example/img/earth-topology.png"
+      )
+      .showAtmosphere(true)
+      .atmosphereColor("#b68a4c")
+      .atmosphereAltitude(0.17)
+      .polygonsData(features)
+      .polygonCapColor(() => "rgba(181,132,65,0.12)")
+      .polygonSideColor(() => "rgba(181,132,65,0.08)")
+      .polygonStrokeColor(() => "rgba(221,184,119,0.45)")
+      .polygonAltitude(feature =>
+        selectedCountry &&
+        selectedCountry.name === countryName(feature)
+          ? 0.025
+          : 0.006
+      )
+      .onPolygonHover(feature => {
+        container.style.cursor = feature ? "pointer" : "grab";
+      })
+      .onPolygonClick(feature => {
+        if (feature) notifyCountry(feature);
+      });
+
+    const controls = globe.controls();
+    controls.enableZoom = !isHero;
+    controls.enablePan = false;
+    controls.autoRotate = true;
+    controls.autoRotateSpeed = isHero ? 0.24 : 0.38;
+    controls.minDistance = 130;
+    controls.maxDistance = 550;
+
+    if (isHero) {
+      globe.pointOfView({ lat: 24, lng: 12, altitude: 2.1 }, 0);
+    } else {
+      globe.pointOfView({ lat: 20, lng: 10, altitude: 2.0 }, 0);
+    }
+
+    let resizeFrame = null;
+
+    const resize = () => {
+      if (resizeFrame) cancelAnimationFrame(resizeFrame);
+
+      resizeFrame = requestAnimationFrame(() => {
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+
+        if (width > 0 && height > 0) {
+          globe.width(width);
+          globe.height(height);
+        }
+      });
+    };
+
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+
+    resize();
+
+    return {
+      globe,
+      observer,
+      destroy() {
+        observer.disconnect();
+        if (typeof globe._destructor === "function") {
+          globe._destructor();
+        }
+      }
+    };
+  }
+
+  async function create(id, options = {}) {
+    if (instances.has(id)) return instances.get(id);
+
+    const container = getElement(id);
+    if (!container) return null;
+
+    try {
+      const features = await loadWorld();
+      const instance = makeGlobe(container, features, options);
+      instances.set(id, instance);
+      return instance;
+    } catch (error) {
+      console.error("Globe initialization:", error);
+      container.innerHTML =
+        '<div class="globe-error">The interactive globe could not be loaded. Check your internet connection and reload the page.</div>';
+      return null;
+    }
+  }
+
+  async function initHero() {
+    return create("hero-globe", { hero: true });
+  }
+
+  async function initAtlas() {
+    return create("atlas-globe", { hero: false });
+  }
+
+  function getSelectedCountry() {
+    return selectedCountry ? { ...selectedCountry } : null;
+  }
+
+  window.ArchiveGlobe = Object.freeze({
+    initHero,
+    initAtlas,
+    getSelectedCountry,
+    countryCodes
+  });
+})();
