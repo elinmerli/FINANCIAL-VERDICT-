@@ -1,213 +1,249 @@
-
-"use strict";
+'use strict';
 
 (() => {
   const API = {
-    fx: "https://api.frankfurter.dev/v1",
-    bitcoin: "https://api.coinpaprika.com/v1",
-    worldBank: "https://api.worldbank.org/v2",
-    nbp: "https://api.nbp.pl/api"
+    nbp: 'https://api.nbp.pl/api',
+    coingecko: 'https://api.coingecko.com/api/v3',
+    worldbank: 'https://api.worldbank.org/v2'
   };
 
-  const CACHE = new Map();
-  const CACHE_TIME = 5 * 60 * 1000;
+  const CURRENCIES = [
+    'PLN','USD','EUR','GBP','CHF','JPY','CAD',
+    'AUD','CZK','SEK','NOK','DKK','HUF'
+  ];
 
-  async function request(url, options = {}) {
-    const cacheKey = url;
-    const cached = CACHE.get(cacheKey);
+  const COUNTRIES = [
+    {code:'PL',iso3:'POL',name:'Польша',flag:'🇵🇱'},
+    {code:'US',iso3:'USA',name:'США',flag:'🇺🇸'},
+    {code:'DE',iso3:'DEU',name:'Германия',flag:'🇩🇪'},
+    {code:'FR',iso3:'FRA',name:'Франция',flag:'🇫🇷'},
+    {code:'GB',iso3:'GBR',name:'Великобритания',flag:'🇬🇧'},
+    {code:'CN',iso3:'CHN',name:'Китай',flag:'🇨🇳'},
+    {code:'JP',iso3:'JPN',name:'Япония',flag:'🇯🇵'},
+    {code:'IT',iso3:'ITA',name:'Италия',flag:'🇮🇹'},
+    {code:'ES',iso3:'ESP',name:'Испания',flag:'🇪🇸'},
+    {code:'CA',iso3:'CAN',name:'Канада',flag:'🇨🇦'},
+    {code:'CH',iso3:'CHE',name:'Швейцария',flag:'🇨🇭'},
+    {code:'IN',iso3:'IND',name:'Индия',flag:'🇮🇳'},
+    {code:'BR',iso3:'BRA',name:'Бразилия',flag:'🇧🇷'},
+    {code:'AU',iso3:'AUS',name:'Австралия',flag:'🇦🇺'}
+  ];
 
-    if (!options.noCache && cached && Date.now() - cached.time < CACHE_TIME) {
-      return cached.data;
-    }
+  let cache = {
+    fx: null,
+    btc: null,
+    history: new Map(),
+    economy: new Map()
+  };
 
+  const timeoutFetch = async (url, ms = 12000) => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), ms);
 
     try {
       const response = await fetch(url, {
-        method: "GET",
         signal: controller.signal,
-        headers: { Accept: "application/json" }
+        headers: {'Accept': 'application/json'}
       });
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
 
-      const data = await response.json();
-      CACHE.set(cacheKey, { data, time: Date.now() });
-      return data;
+      return await response.json();
     } finally {
-      clearTimeout(timeout);
+      clearTimeout(timer);
     }
-  }
+  };
 
-  function numberOrNull(value) {
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
-  }
-
-  function dateString(date) {
-    return date.toISOString().slice(0, 10);
-  }
-
-  function daysAgo(days) {
-    const date = new Date();
-    date.setUTCDate(date.getUTCDate() - days);
-    return dateString(date);
-  }
-
-  async function getExchangeRates() {
-    const [usd, eur] = await Promise.all([
-      request(`${API.fx}/latest?base=USD`),
-      request(`${API.fx}/latest?base=EUR`)
-    ]);
-
-    if (!usd || !usd.rates || !eur || !eur.rates) {
-      throw new Error("Exchange-rate data is unavailable.");
+  async function getFx() {
+    if (cache.fx && Date.now() - cache.fx.time < 15 * 60 * 1000) {
+      return cache.fx.value;
     }
 
-    const currencies = new Set([
-      ...Object.keys(usd.rates),
-      ...Object.keys(eur.rates),
-      "USD", "EUR"
+    const [tableA, tableB] = await Promise.all([
+      timeoutFetch(`${API.nbp}/exchangerates/tables/A?format=json`),
+      timeoutFetch(`${API.nbp}/exchangerates/tables/B?format=json`).catch(() => [])
     ]);
 
-    const rows = [...currencies].sort().map(code => {
-      const usdPerUnit = code === "USD" ? 1 : usd.rates[code];
-      const eurPerUnit = code === "EUR" ? 1 : eur.rates[code];
+    const rates = {PLN: 1};
 
-      return {
-        code,
-        perUSD: numberOrNull(usdPerUnit),
-        perEUR: numberOrNull(eurPerUnit)
-      };
-    }).filter(row => row.perUSD !== null || row.perEUR !== null);
+    [
+      ...(tableA[0]?.rates || []),
+      ...(tableB[0]?.rates || [])
+    ].forEach(row => {
+      rates[row.code] = Number(row.mid);
+    });
+
+    cache.fx = {
+      time: Date.now(),
+      value: {
+        rates,
+        date: tableA[0]?.effectiveDate || null
+      }
+    };
+
+    return cache.fx.value;
+  }
+
+  async function getGold() {
+    const rows = await timeoutFetch(
+      `${API.nbp}/cenyzlota/last/1/?format=json`
+    );
 
     return {
-      baseUSD: usd.base,
-      baseEUR: eur.base,
-      date: usd.date || eur.date,
-      rows
+      plnPerGram: Number(rows[0]?.cena),
+      date: rows[0]?.data
     };
   }
 
-  async function getBitcoinQuote() {
-    const data = await request(`${API.bitcoin}/tickers/btc-bitcoin`);
-    if (!data || !data.quotes || !data.quotes.USD) {
-      throw new Error("Bitcoin quote is unavailable.");
+  async function getBitcoin() {
+    if (cache.btc && Date.now() - cache.btc.time < 60000) {
+      return cache.btc.value;
     }
 
-    const usd = data.quotes.USD;
-    return {
-      price: numberOrNull(usd.price),
-      change24h: numberOrNull(usd.percent_change_24h),
-      marketCap: numberOrNull(usd.market_cap),
-      volume24h: numberOrNull(usd.volume_24h),
-      rank: numberOrNull(data.rank),
-      symbol: data.symbol,
-      name: data.name,
-      lastUpdated: data.last_updated
+    const data = await timeoutFetch(
+      `${API.coingecko}/simple/price?ids=bitcoin&vs_currencies=usd,pln&include_24hr_change=true`
+    );
+
+    const value = data.bitcoin;
+
+    if (!value) {
+      throw new Error('Bitcoin price unavailable');
+    }
+
+    const result = {
+      usd: value.usd,
+      pln: value.pln,
+      change24h: value.usd_24h_change
     };
+
+    cache.btc = {
+      time: Date.now(),
+      value: result
+    };
+
+    return result;
   }
 
   async function getBitcoinHistory(days = 30) {
-    const start = daysAgo(days);
-    const url = `${API.bitcoin}/coins/btc-bitcoin/ohlcv/historical?start=${start}&interval=1d`;
-    const data = await request(url, { noCache: true });
+    const key = String(days);
+    const old = cache.history.get(key);
 
-    if (!Array.isArray(data)) {
-      throw new Error("Bitcoin historical series is unavailable.");
+    if (old && Date.now() - old.time < 5 * 60 * 1000) {
+      return old.value;
     }
 
-    return data.map(item => ({
-      date: item.time_open || item.time_close,
-      close: numberOrNull(item.close)
-    })).filter(item => item.date && item.close !== null);
-  }
+    const data = await timeoutFetch(
+      `${API.coingecko}/coins/bitcoin/market_chart?vs_currency=usd&days=${encodeURIComponent(days)}&interval=${days === '1' ? 'hourly' : 'daily'}`
+    );
 
-  async function getGoldLatest() {
-    const data = await request(`${API.nbp}/cenyzlota/last/1/?format=json`);
+    const value = (data.prices || [])
+      .map(([time, price]) => ({
+        time: Number(time),
+        price: Number(price)
+      }))
+      .filter(point => Number.isFinite(point.price));
 
-    if (!Array.isArray(data) || !data[0]) {
-      throw new Error("Gold price is unavailable.");
+    if (!value.length) {
+      throw new Error('No historical price points');
     }
 
-    return {
-      price: numberOrNull(data[0].cena),
-      date: data[0].data
-    };
+    cache.history.set(key, {
+      time: Date.now(),
+      value
+    });
+
+    return value;
   }
 
-  async function getGoldHistory(days = 30) {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(start.getDate() - days);
+  async function getEconomy(code = 'PL') {
+    const old = cache.economy.get(code);
 
-    const url = `${API.nbp}/cenyzlota/${dateString(start)}/${dateString(end)}?format=json`;
-    const data = await request(url, { noCache: true });
-
-    if (!Array.isArray(data)) {
-      throw new Error("Gold historical data is unavailable.");
+    if (old && Date.now() - old.time < 6 * 60 * 60 * 1000) {
+      return old.value;
     }
 
-    return data.map(item => ({
-      date: item.data,
-      price: numberOrNull(item.cena)
-    })).filter(item => item.price !== null);
-  }
-
-  async function getWorldBankSeries(country, indicator, startYear = 2010, endYear = new Date().getFullYear()) {
-    const url = `${API.worldBank}/country/${encodeURIComponent(country)}/indicator/${encodeURIComponent(indicator)}?date=${startYear}:${endYear}&format=json&per_page=100`;
-    const data = await request(url);
-
-    if (!Array.isArray(data) || !Array.isArray(data[1])) {
-      throw new Error("World Bank data is unavailable.");
-    }
-
-    return data[1].map(item => ({
-      year: Number(item.date),
-      value: numberOrNull(item.value),
-      country: item.country && item.country.value ? item.country.value : country
-    })).filter(item => Number.isFinite(item.year) && item.value !== null)
-      .sort((a, b) => a.year - b.year);
-  }
-
-  async function getLatestWorldBankValue(country, indicator) {
-    const series = await getWorldBankSeries(country, indicator, 2015, new Date().getFullYear());
-    if (!series.length) return null;
-    return series[series.length - 1];
-  }
-
-  async function getCountryIndicators(country) {
     const indicators = {
-      gdp: "NY.GDP.MKTP.KD.ZG",
-      inflation: "FP.CPI.TOTL.ZG",
-      unemployment: "SL.UEM.TOTL.ZS",
-      gdpPerCapita: "NY.GDP.PCAP.CD"
+      inflation: 'FP.CPI.TOTL.ZG',
+      gdp: 'NY.GDP.MKTP.KD.ZG',
+      unemployment: 'SL.UEM.TOTL.ZS'
     };
 
-    const entries = await Promise.all(
-      Object.entries(indicators).map(async ([key, indicator]) => {
-        try {
-          return [key, await getLatestWorldBankValue(country, indicator)];
-        } catch {
-          return [key, null];
-        }
+    const pairs = await Promise.all(
+      Object.entries(indicators).map(async ([key, id]) => {
+        const rows = await timeoutFetch(
+          `${API.worldbank}/country/${code}/indicator/${id}?format=json&per_page=12`
+        );
+
+        const points = (rows[1] || [])
+          .filter(row => row.value !== null)
+          .sort((a, b) => Number(b.date) - Number(a.date));
+
+        return [
+          key,
+          points[0]
+            ? {
+                value: Number(points[0].value),
+                year: Number(points[0].date)
+              }
+            : null
+        ];
       })
     );
 
-    return Object.fromEntries(entries);
+    const result = Object.fromEntries(pairs);
+
+    cache.economy.set(code, {
+      time: Date.now(),
+      value: result
+    });
+
+    return result;
+  }
+
+  function convert(amount, from, to, fx) {
+    const value = Number(amount);
+
+    if (!Number.isFinite(value)) {
+      throw new Error('Введите корректную сумму');
+    }
+
+    const rates = fx?.rates;
+
+    if (!rates || !rates[from] || !rates[to]) {
+      throw new Error('Курс для выбранной валюты недоступен');
+    }
+
+    // Курсы НБП указаны в PLN за одну единицу иностранной валюты.
+    return value * rates[from] / rates[to];
+  }
+
+  function format(value, currency = 'USD', digits = 2) {
+    if (!Number.isFinite(Number(value))) {
+      return '—';
+    }
+
+    try {
+      return new Intl.NumberFormat('ru-RU', {
+        style: 'currency',
+        currency,
+        maximumFractionDigits: digits
+      }).format(Number(value));
+    } catch {
+      return `${Number(value).toFixed(digits)} ${currency}`;
+    }
   }
 
   window.ArchiveData = {
-    getExchangeRates,
-    getBitcoinQuote,
+    currencies: CURRENCIES,
+    countries: COUNTRIES,
+    getFx,
+    getGold,
+    getBitcoin,
     getBitcoinHistory,
-    getGoldLatest,
-    getGoldHistory,
-    getWorldBankSeries,
-    getLatestWorldBankValue,
-    getCountryIndicators
+    getEconomy,
+    convert,
+    format
   };
 })();
