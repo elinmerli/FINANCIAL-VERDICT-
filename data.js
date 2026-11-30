@@ -1,335 +1,202 @@
-
 "use strict";
 
 (() => {
-  const API = {
-    nbp: "https://api.nbp.pl/api",
-    coingecko: "https://api.coingecko.com/api/v3",
-    worldbank: "https://api.worldbank.org/v2"
-  };
+  const NBP_API = "https://api.nbp.pl/api";
+  const COINGECKO_API = "https://api.coingecko.com/api/v3";
+  const WORLD_BANK_API = "https://api.worldbank.org/v2";
 
-  const CURRENCIES = [
-    "PLN", "USD", "EUR", "GBP", "CHF", "JPY",
-    "CAD", "AUD", "CZK", "SEK", "NOK", "DKK",
-    "HUF", "RON", "BGN", "TRY", "CNY", "INR"
-  ];
+  const cache = new Map();
 
-  const COUNTRIES = [
-    { code: "PL", name: "Poland", currency: "PLN" },
-    { code: "US", name: "United States", currency: "USD" },
-    { code: "GB", name: "United Kingdom", currency: "GBP" },
-    { code: "DE", name: "Germany", currency: "EUR" },
-    { code: "FR", name: "France", currency: "EUR" },
-    { code: "CH", name: "Switzerland", currency: "CHF" },
-    { code: "JP", name: "Japan", currency: "JPY" },
-    { code: "CN", name: "China", currency: "CNY" },
-    { code: "CA", name: "Canada", currency: "CAD" },
-    { code: "AU", name: "Australia", currency: "AUD" },
-    { code: "IN", name: "India", currency: "INR" },
-    { code: "BR", name: "Brazil", currency: "BRL" },
-    { code: "RU", name: "Russia", currency: "RUB" },
-    { code: "IT", name: "Italy", currency: "EUR" },
-    { code: "ES", name: "Spain", currency: "EUR" }
-  ];
+  async function request(url, cacheKey = url, ttl = 60000) {
+    const saved = cache.get(cacheKey);
 
-  const cache = {
-    fx: null,
-    gold: null,
-    bitcoin: null,
-    history: new Map(),
-    economy: new Map()
-  };
+    if (saved && Date.now() - saved.time < ttl) {
+      return saved.data;
+    }
 
-  const CACHE_TIME = {
-    fx: 15 * 60 * 1000,
-    gold: 15 * 60 * 1000,
-    bitcoin: 60 * 1000,
-    history: 5 * 60 * 1000,
-    economy: 6 * 60 * 60 * 1000
-  };
-
-  async function fetchJSON(url, timeout = 15000) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
+    const timeout = setTimeout(() => controller.abort(), 15000);
 
     try {
       const response = await fetch(url, {
-        method: "GET",
         signal: controller.signal,
-        headers: { Accept: "application/json" },
-        cache: "no-store"
+        headers: { Accept: "application/json" }
       });
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      return await response.json();
+      const data = await response.json();
+      cache.set(cacheKey, { data, time: Date.now() });
+      return data;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timeout);
     }
   }
 
-  function cacheValid(entry, duration) {
-    return entry && Date.now() - entry.time < duration;
-  }
-
-  function saveCache(key, value) {
-    cache[key] = { time: Date.now(), value };
-    return value;
-  }
-
-  function saveMapCache(map, key, value) {
-    map.set(key, { time: Date.now(), value });
-    return value;
-  }
-
-  async function getFx(force = false) {
-    if (!force && cacheValid(cache.fx, CACHE_TIME.fx)) {
-      return cache.fx.value;
-    }
-
-    const urls = [
-      `${API.nbp}/exchangerates/tables/A/?format=json`,
-      `${API.nbp}/exchangerates/tables/B/?format=json`
-    ];
-
-    const results = await Promise.allSettled(
-      urls.map(url => fetchJSON(url))
+  async function getFx() {
+    const tables = await Promise.all(
+      ["A", "B"].map(table =>
+        request(
+          `${NBP_API}/exchangerates/tables/${table}/?format=json`,
+          `nbp-${table}`,
+          15 * 60 * 1000
+        )
+      )
     );
 
-    const rates = { PLN: 1 };
-    const dates = [];
+    const result = {};
 
-    for (const result of results) {
-      if (result.status !== "fulfilled" || !Array.isArray(result.value)) {
-        continue;
-      }
-
-      for (const table of result.value) {
-        if (table.effectiveDate) dates.push(table.effectiveDate);
-
-        for (const rate of table.rates || []) {
-          const code = String(rate.code || "").toUpperCase();
-          const value = Number(rate.mid);
-
-          if (code && Number.isFinite(value) && value > 0) {
-            rates[code] = value;
-          }
-        }
+    for (const table of tables) {
+      for (const rate of table[0].rates || []) {
+        result[rate.code] = {
+          code: rate.code,
+          name: rate.currency,
+          rate: Number(rate.mid ?? rate.bid ?? rate.ask),
+          table: table[0].table,
+          date: table[0].effectiveDate
+        };
       }
     }
 
-    if (Object.keys(rates).length <= 1) {
-      throw new Error("NBP currency rates are currently unavailable");
-    }
-
-    return saveCache("fx", {
-      rates,
-      date: dates.sort().at(-1) || null,
-      source: "Narodowy Bank Polski",
-      updatedAt: Date.now()
-    });
+    return result;
   }
 
-  async function getGold(force = false) {
-    if (!force && cacheValid(cache.gold, CACHE_TIME.gold)) {
-      return cache.gold.value;
-    }
-
-    const data = await fetchJSON(
-      `${API.nbp}/cenyzlota/last/1/?format=json`
+  async function getGold() {
+    const rows = await request(
+      `${NBP_API}/cenyzlota/?format=json`,
+      "nbp-gold",
+      60 * 60 * 1000
     );
 
-    if (!Array.isArray(data) || !data.length) {
-      throw new Error("Gold price is unavailable");
+    if (!Array.isArray(rows) || !rows.length) {
+      throw new Error("NBP не вернул данные о золоте.");
     }
 
-    const latest = data[data.length - 1];
-    const price = Number(latest.cena);
+    const latest = rows[rows.length - 1];
 
-    if (!Number.isFinite(price)) {
-      throw new Error("Invalid gold price received");
-    }
-
-    return saveCache("gold", {
-      plnPerGram: price,
-      date: latest.data || null,
-      source: "Narodowy Bank Polski",
-      updatedAt: Date.now()
-    });
+    return {
+      pricePLN: Number(latest.cena),
+      date: latest.data
+    };
   }
 
-  async function getGoldHistory(count = 30) {
-    const safeCount = Math.max(2, Math.min(93, Number(count) || 30));
-    const data = await fetchJSON(
-      `${API.nbp}/cenyzlota/last/${safeCount}/?format=json`
+  async function getBitcoin() {
+    const data = await request(
+      `${COINGECKO_API}/simple/price?ids=bitcoin&vs_currencies=usd,eur,pln&include_24hr_change=true&include_market_cap=true&include_24hr_vol=true`,
+      "bitcoin-price",
+      60 * 1000
     );
 
-    if (!Array.isArray(data)) {
-      throw new Error("Gold history is unavailable");
-    }
-
-    return data.map(item => ({
-      time: new Date(`${item.data}T12:00:00`).getTime(),
-      price: Number(item.cena)
-    })).filter(item =>
-      Number.isFinite(item.time) &&
-      Number.isFinite(item.price)
-    );
-  }
-
-  async function getBitcoin(force = false) {
-    if (!force && cacheValid(cache.bitcoin, CACHE_TIME.bitcoin)) {
-      return cache.bitcoin.value;
-    }
-
-    const url =
-      `${API.coingecko}/simple/price` +
-      "?ids=bitcoin&vs_currencies=usd,pln,eur" +
-      "&include_24hr_change=true" +
-      "&include_market_cap=true" +
-      "&include_24hr_vol=true";
-
-    const data = await fetchJSON(url);
     const btc = data.bitcoin;
 
-    if (!btc || !Number.isFinite(Number(btc.usd))) {
-      throw new Error("Bitcoin price is unavailable");
+    if (!btc) {
+      throw new Error("CoinGecko не вернул цену Bitcoin.");
     }
 
-    return saveCache("bitcoin", {
+    return {
       usd: Number(btc.usd),
-      pln: Number(btc.pln),
       eur: Number(btc.eur),
+      pln: Number(btc.pln),
       change24h: Number(btc.usd_24h_change),
       marketCap: Number(btc.usd_market_cap),
       volume24h: Number(btc.usd_24h_vol),
-      source: "CoinGecko",
-      updatedAt: Date.now()
-    });
+      updatedAt: new Date().toISOString()
+    };
   }
 
-  async function getBitcoinHistory(days = 30, force = false) {
-    const range = String(days);
-    const apiDays = range === "1h" ? "1" : range === "max" ? "365" : range;
-
-    if (!/^\d+$/.test(apiDays)) {
-      throw new Error("Unsupported Bitcoin history period");
-    }
-
-    const key = range;
-    const cached = cache.history.get(key);
-
-    if (!force && cacheValid(cached, CACHE_TIME.history)) {
-      return cached.value;
-    }
+  async function getBitcoinHistory(days = 30, currency = "usd") {
+    const allowed = ["1", "7", "30", "90", "365", "max"];
+    const period = allowed.includes(String(days)) ? String(days) : "30";
 
     const url =
-      `${API.coingecko}/coins/bitcoin/market_chart` +
-      `?vs_currency=usd&days=${encodeURIComponent(apiDays)}`;
+      `${COINGECKO_API}/coins/bitcoin/market_chart` +
+      `?vs_currency=${encodeURIComponent(currency)}` +
+      `&days=${encodeURIComponent(period)}`;
 
-    const data = await fetchJSON(url);
-
-    if (!Array.isArray(data.prices)) {
-      throw new Error("Bitcoin history data is unavailable");
-    }
-
-    let points = data.prices.map(([time, price]) => ({
-      time: Number(time),
-      price: Number(price)
-    })).filter(point =>
-      Number.isFinite(point.time) &&
-      Number.isFinite(point.price)
+    const data = await request(
+      url,
+      `btc-history-${period}-${currency}`,
+      5 * 60 * 1000
     );
 
-    if (range === "1h") {
-      const cutoff = Date.now() - 60 * 60 * 1000;
-      points = points.filter(point => point.time >= cutoff);
-    }
-
-    if (!points.length) {
-      throw new Error("No Bitcoin history points received");
-    }
-
-    return saveMapCache(cache.history, key, points);
+    return (data.prices || []).map(([timestamp, price]) => ({
+      time: Number(timestamp),
+      date: new Date(timestamp),
+      price: Number(price)
+    }));
   }
 
-  async function getEconomy(countryCode = "PL", force = false) {
-    const code = String(countryCode || "PL").toUpperCase();
-    const cached = cache.economy.get(code);
-
-    if (!force && cacheValid(cached, CACHE_TIME.economy)) {
-      return cached.value;
-    }
-
+  async function getEconomy(countryCode = "POL") {
     const indicators = {
-      gdp: "NY.GDP.MKTP.KD.ZG",
+      gdpGrowth: "NY.GDP.MKTP.KD.ZG",
       inflation: "FP.CPI.TOTL.ZG",
-      unemployment: "SL.UEM.TOTL.ZS"
+      unemployment: "SL.UEM.TOTL.ZS",
+      gdp: "NY.GDP.MKTP.CD",
+      population: "SP.POP.TOTL"
     };
 
     const entries = await Promise.all(
-      Object.entries(indicators).map(async ([name, indicator]) => {
+      Object.entries(indicators).map(async ([key, indicator]) => {
         const url =
-          `${API.worldbank}/country/${code}/indicator/${indicator}` +
-          "?format=json&per_page=15";
+          `${WORLD_BANK_API}/country/${encodeURIComponent(countryCode)}` +
+          `/indicator/${indicator}?format=json&per_page=10`;
 
         try {
-          const response = await fetchJSON(url);
-          const rows = Array.isArray(response) ? response[1] : null;
-          const latest = Array.isArray(rows)
-            ? rows.find(row => row.value !== null && Number.isFinite(Number(row.value)))
-            : null;
+          const response = await request(
+            url,
+            `wb-${countryCode}-${indicator}`,
+            24 * 60 * 60 * 1000
+          );
 
-          return [name, latest ? {
-            value: Number(latest.value),
-            year: latest.date
-          } : null];
-        } catch {
-          return [name, null];
+          const rows = response?.[1] || [];
+          const latest = rows.find(row => row.value !== null);
+
+          return [
+            key,
+            latest
+              ? {
+                  value: Number(latest.value),
+                  year: latest.date
+                }
+              : null
+          ];
+        } catch (error) {
+          console.warn(`World Bank: ${key}`, error);
+          return [key, null];
         }
       })
     );
 
-    const result = {
-      country: code,
-      gdp: null,
-      inflation: null,
-      unemployment: null,
-      source: "World Bank",
-      updatedAt: Date.now()
-    };
-
-    for (const [key, value] of entries) {
-      result[key] = value;
-    }
-
-    if (!result.gdp && !result.inflation && !result.unemployment) {
-      throw new Error(`Economic data for ${code} are unavailable`);
-    }
-
-    return saveMapCache(cache.economy, code, result);
+    return Object.fromEntries(entries);
   }
 
-  function convert(amount, from, to, fx) {
+  function convert(amount, from, to, rates) {
     const value = Number(amount);
-    const source = String(from || "").toUpperCase();
-    const target = String(to || "").toUpperCase();
-    const rates = fx && fx.rates;
 
-    if (!Number.isFinite(value) || !rates) {
-      throw new Error("Invalid conversion input");
+    if (!Number.isFinite(value)) {
+      throw new Error("Укажи корректную сумму.");
     }
 
-    if (!rates[source] || !rates[target]) {
-      throw new Error(`Exchange rate unavailable: ${source}/${target}`);
+    if (from === to) return value;
+
+    if (from === "PLN" && rates[to]) {
+      return value / rates[to].rate;
     }
 
-    return value * rates[source] / rates[target];
+    if (to === "PLN" && rates[from]) {
+      return value * rates[from].rate;
+    }
+
+    if (rates[from] && rates[to]) {
+      return (value * rates[from].rate) / rates[to].rate;
+    }
+
+    throw new Error(`Нет курса для ${from} или ${to}.`);
   }
 
-  function format(value, currency = "USD", digits = 2) {
+  function format(value, currency = "USD", maximumFractionDigits = 2) {
     const number = Number(value);
 
     if (!Number.isFinite(number)) return "—";
@@ -338,35 +205,48 @@
       return new Intl.NumberFormat("en-US", {
         style: "currency",
         currency,
-        minimumFractionDigits: digits,
-        maximumFractionDigits: digits
+        maximumFractionDigits
       }).format(number);
     } catch {
-      return `${number.toFixed(digits)} ${currency}`;
+      return `${number.toLocaleString("en-US", {
+        maximumFractionDigits
+      })} ${currency}`;
     }
   }
 
-  function formatNumber(value, digits = 2) {
+  function formatNumber(value, maximumFractionDigits = 2) {
     const number = Number(value);
+
     if (!Number.isFinite(number)) return "—";
 
     return new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits
+      maximumFractionDigits
     }).format(number);
   }
 
+  function formatDate(value) {
+    if (!value) return "—";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "—";
+
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric"
+    }).format(date);
+  }
+
   window.ArchiveData = Object.freeze({
-    currencies: CURRENCIES,
-    countries: COUNTRIES,
     getFx,
     getGold,
-    getGoldHistory,
     getBitcoin,
     getBitcoinHistory,
     getEconomy,
     convert,
     format,
-    formatNumber
+    formatNumber,
+    formatDate
   });
 })();
