@@ -1,69 +1,90 @@
 "use strict";
 
 (() => {
+  const GLOBE_URLS = [
+    "https://cdn.jsdelivr.net/npm/globe.gl@2.41.12/dist/globe.gl.min.js",
+    "https://unpkg.com/globe.gl@2.41.12/dist/globe.gl.min.js"
+  ];
+
+  const TOPOJSON_URLS = [
+    "https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js",
+    "https://unpkg.com/topojson-client@3/dist/topojson-client.min.js"
+  ];
+
   const WORLD_URL =
     "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
 
-  const EARTH_TEXTURE =
-    "https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg";
+  const EARTH_IMAGE =
+    "https://unpkg.com/three-globe/example/img/earth-night.jpg";
 
-  const EARTH_BUMP =
-    "https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png";
+  const BUMP_IMAGE =
+    "https://unpkg.com/three-globe/example/img/earth-topology.png";
 
-  let heroGlobe = null;
-  let atlasGlobe = null;
-  let worldDataPromise = null;
+  let heroInstance = null;
+  let atlasInstance = null;
+  let worldPromise = null;
   let libraryPromise = null;
-  let resizeObserver = null;
+  let topoPromise = null;
 
-  function loadScript(url) {
+  function status(container, message) {
+    if (!container) return;
+
+    let element = container.querySelector(".archive-globe-status");
+
+    if (!element) {
+      element = document.createElement("div");
+      element.className = "archive-globe-status";
+      element.style.cssText = [
+        "position:absolute",
+        "z-index:20",
+        "left:12px",
+        "bottom:12px",
+        "padding:7px 10px",
+        "background:rgba(8,7,5,.82)",
+        "border:1px solid rgba(190,157,94,.35)",
+        "color:#c6a76a",
+        "font:10px/1.5 Inter,Arial,sans-serif",
+        "letter-spacing:1px",
+        "pointer-events:none"
+      ].join(";");
+
+      container.appendChild(element);
+    }
+
+    element.textContent = message;
+  }
+
+  function loadExternalScript(url) {
     return new Promise((resolve, reject) => {
-      const existing = [...document.scripts].find(
-        script => script.src === url
-      );
+      const script = document.createElement("script");
 
-      if (existing?.dataset.loaded === "true") {
-        resolve();
-        return;
-      }
+      script.src = url;
+      script.async = true;
 
-      const script = existing || document.createElement("script");
+      script.onload = () => resolve();
+      script.onerror = () => {
+        script.remove();
+        reject(new Error(`Не загрузился скрипт: ${url}`));
+      };
 
-      if (!existing) {
-        script.src = url;
-        script.async = true;
-        document.head.appendChild(script);
-      }
-
-      script.addEventListener("load", () => {
-        script.dataset.loaded = "true";
-        resolve();
-      }, { once: true });
-
-      script.addEventListener("error", () => {
-        reject(new Error(`Не удалось загрузить библиотеку: ${url}`));
-      }, { once: true });
-
-      if (existing && window.Globe) resolve();
+      document.head.appendChild(script);
     });
   }
 
-  async function ensureGlobeLibrary() {
+  async function ensureLibrary() {
     if (typeof window.Globe === "function") return;
 
     if (!libraryPromise) {
       libraryPromise = (async () => {
-        const urls = [
-          "https://cdn.jsdelivr.net/npm/globe.gl@2.41.12/dist/globe.gl.min.js",
-          "https://unpkg.com/globe.gl@2.41.12/dist/globe.gl.min.js"
-        ];
-
         let lastError;
 
-        for (const url of urls) {
+        for (const url of GLOBE_URLS) {
           try {
-            await loadScript(url);
-            if (typeof window.Globe === "function") return;
+            await loadExternalScript(url);
+
+            if (typeof window.Globe === "function") {
+              return;
+            }
           } catch (error) {
             lastError = error;
           }
@@ -79,65 +100,67 @@
   async function ensureTopoJson() {
     if (window.topojson?.feature) return;
 
-    await loadScript(
-      "https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"
-    );
+    if (!topoPromise) {
+      topoPromise = (async () => {
+        let lastError;
 
-    if (!window.topojson?.feature) {
-      throw new Error("TopoJSON не загрузился.");
+        for (const url of TOPOJSON_URLS) {
+          try {
+            await loadExternalScript(url);
+
+            if (window.topojson?.feature) return;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+
+        throw lastError || new Error("TopoJSON недоступен.");
+      })();
     }
+
+    await topoPromise;
   }
 
-  async function getWorldData() {
-    if (!worldDataPromise) {
-      worldDataPromise = (async () => {
+  async function getCountries() {
+    if (!worldPromise) {
+      worldPromise = (async () => {
         await ensureTopoJson();
 
         const response = await fetch(WORLD_URL);
 
         if (!response.ok) {
-          throw new Error(`Ошибка загрузки карты: ${response.status}`);
+          throw new Error(`Ошибка карты: ${response.status}`);
         }
 
         const topology = await response.json();
-        const object = topology.objects.countries;
 
-        return window.topojson.feature(topology, object).features;
+        return window.topojson.feature(
+          topology,
+          topology.objects.countries
+        ).features;
       })();
     }
 
-    return worldDataPromise;
+    return worldPromise;
   }
 
-  function setContainerMessage(container, message) {
-    if (!container) return;
+  function setContainerSize(container, minimumHeight) {
+    container.style.position = "relative";
+    container.style.width = "100%";
 
-    let status = container.querySelector(".globe-status");
-
-    if (!status) {
-      status = document.createElement("div");
-      status.className = "globe-status";
-      status.style.cssText = [
-        "position:absolute",
-        "left:12px",
-        "bottom:12px",
-        "z-index:5",
-        "padding:7px 10px",
-        "color:#c6a76a",
-        "background:rgba(8,10,12,.78)",
-        "border:1px solid rgba(198,167,106,.25)",
-        "font:11px/1.4 sans-serif",
-        "pointer-events:none"
-      ].join(";");
-      container.appendChild(status);
+    if (container.clientHeight < 100) {
+      container.style.height = `${minimumHeight}px`;
+      container.style.minHeight = `${minimumHeight}px`;
     }
 
-    status.textContent = message;
+    return {
+      width: Math.max(container.clientWidth, 280),
+      height: Math.max(container.clientHeight, minimumHeight)
+    };
   }
 
-  function makeGlobe(container, options = {}) {
-    const width = Math.max(container.clientWidth, 280);
-    const height = Math.max(container.clientHeight, options.height || 300);
+  function createGlobe(container, autoRotate, minimumHeight) {
+    const size = setContainerSize(container, minimumHeight);
 
     const globe = new window.Globe(container, {
       animateIn: true,
@@ -145,30 +168,31 @@
     });
 
     globe
-      .width(width)
-      .height(height)
+      .width(size.width)
+      .height(size.height)
       .backgroundColor("rgba(0,0,0,0)")
+      .globeImageUrl(EARTH_IMAGE)
+      .bumpImageUrl(BUMP_IMAGE)
       .showAtmosphere(true)
-      .atmosphereColor("#b9975b")
-      .atmosphereAltitude(0.13)
+      .atmosphereColor("#b89a62")
+      .atmosphereAltitude(0.16)
       .showGraticules(true)
-      .globeImageUrl(EARTH_TEXTURE)
-      .bumpImageUrl(EARTH_BUMP)
       .showPoints(true)
       .pointsData([
-        { lat: 52.2297, lng: 21.0122, name: "Warsaw" },
-        { lat: 40.7128, lng: -74.0060, name: "New York" },
-        { lat: 51.5072, lng: -0.1276, name: "London" },
-        { lat: 35.6762, lng: 139.6503, name: "Tokyo" },
-        { lat: 48.8566, lng: 2.3522, name: "Paris" },
-        { lat: 25.2048, lng: 55.2708, name: "Dubai" },
-        { lat: -23.5505, lng: -46.6333, name: "São Paulo" }
+        { lat: 40.7128, lng: -74.0060, name: "NEW YORK" },
+        { lat: 51.5072, lng: -0.1276, name: "LONDON" },
+        { lat: 48.8566, lng: 2.3522, name: "PARIS" },
+        { lat: 52.2297, lng: 21.0122, name: "WARSAW" },
+        { lat: 25.2048, lng: 55.2708, name: "DUBAI" },
+        { lat: 35.6762, lng: 139.6503, name: "TOKYO" },
+        { lat: -23.5505, lng: -46.6333, name: "SAO PAULO" },
+        { lat: 1.3521, lng: 103.8198, name: "SINGAPORE" }
       ])
       .pointLat(point => point.lat)
       .pointLng(point => point.lng)
-      .pointColor(() => "#d5b477")
-      .pointRadius(0.35)
-      .pointAltitude(0.015)
+      .pointColor(() => "#e0bd7d")
+      .pointAltitude(0.018)
+      .pointRadius(0.32)
       .pointLabel(point => point.name);
 
     const controls = globe.controls();
@@ -176,26 +200,28 @@
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
+    controls.autoRotate = autoRotate;
+    controls.autoRotateSpeed = 0.35;
     controls.minDistance = 130;
     controls.maxDistance = 450;
-    controls.autoRotate = options.autoRotate !== false;
-    controls.autoRotateSpeed = 0.35;
 
-    globe.pointOfView({
-      lat: 25,
-      lng: 10,
-      altitude: 2.15
-    }, 0);
+    globe.pointOfView(
+      { lat: 22, lng: 15, altitude: 2.1 },
+      0
+    );
 
     return globe;
   }
 
-  function watchResize(container, globe) {
-    if (!container || !globe) return;
-
+  function observeSize(container, globe, minimumHeight) {
     const resize = () => {
+      if (!container.isConnected) return;
+
       const width = Math.max(container.clientWidth, 280);
-      const height = Math.max(container.clientHeight, 260);
+      const height = Math.max(
+        container.clientHeight,
+        minimumHeight
+      );
 
       globe.width(width);
       globe.height(height);
@@ -204,40 +230,39 @@
     if ("ResizeObserver" in window) {
       const observer = new ResizeObserver(resize);
       observer.observe(container);
-
-      if (!resizeObserver) resizeObserver = [];
-      resizeObserver.push(observer);
     } else {
       window.addEventListener("resize", resize);
     }
 
-    requestAnimationFrame(resize);
+    setTimeout(resize, 100);
+    setTimeout(resize, 500);
   }
 
   async function initHero() {
     const container = document.getElementById("hero-globe");
 
-    if (!container || heroGlobe) return heroGlobe;
+    if (!container) {
+      console.error("В HTML не найден #hero-globe.");
+      return null;
+    }
+
+    if (heroInstance) return heroInstance;
+
+    status(container, "LOADING GLOBAL ATLAS");
 
     try {
-      await ensureGlobeLibrary();
+      await ensureLibrary();
 
-      if (!container.clientHeight) {
-        container.style.minHeight = "300px";
-      }
+      heroInstance = createGlobe(container, true, 320);
 
-      heroGlobe = makeGlobe(container, {
-        autoRotate: true,
-        height: 360
-      });
+      observeSize(container, heroInstance, 320);
 
-      watchResize(container, heroGlobe);
-      setContainerMessage(container, "GLOBAL MARKETS • LIVE VIEW");
+      status(container, "GLOBAL FINANCIAL NETWORK");
 
-      return heroGlobe;
+      return heroInstance;
     } catch (error) {
-      console.error("Hero globe:", error);
-      setContainerMessage(container, "GLOBE ERROR — check connection");
+      console.error("Hero globe initialization failed:", error);
+      status(container, "GLOBE COULD NOT LOAD — CHECK CONNECTION");
       return null;
     }
   }
@@ -245,85 +270,88 @@
   async function initAtlas() {
     const container = document.getElementById("atlas-globe");
 
-    if (!container || atlasGlobe) return atlasGlobe;
+    if (!container) {
+      console.error("В HTML не найден #atlas-globe.");
+      return null;
+    }
+
+    if (atlasInstance) {
+      setTimeout(() => {
+        atlasInstance.width(Math.max(container.clientWidth, 280));
+        atlasInstance.height(Math.max(container.clientHeight, 520));
+      }, 100);
+
+      return atlasInstance;
+    }
+
+    status(container, "LOADING WORLD MAP");
 
     try {
-      await Promise.all([
-        ensureGlobeLibrary(),
-        ensureTopoJson()
+      const [ignored, countries] = await Promise.all([
+        ensureLibrary(),
+        getCountries()
       ]);
 
-      if (!container.clientHeight) {
-        container.style.minHeight = "520px";
-      }
+      setContainerSize(container, 520);
 
-      const countries = await getWorldData();
+      atlasInstance = createGlobe(container, false, 520);
 
-      atlasGlobe = makeGlobe(container, {
-        autoRotate: false,
-        height: 520
-      });
-
-      atlasGlobe
+      atlasInstance
         .polygonsData(countries)
-        .polygonCapColor(() => "rgba(172,137,76,0.22)")
+        .polygonCapColor(() => "rgba(172,137,76,0.24)")
         .polygonSideColor(() => "rgba(172,137,76,0.08)")
-        .polygonStrokeColor(() => "rgba(206,177,119,0.48)")
+        .polygonStrokeColor(() => "rgba(204,177,124,0.55)")
         .polygonAltitude(0.008)
         .polygonLabel(feature => {
           const name =
-            feature.properties?.name ||
-            feature.properties?.NAME ||
-            "Unknown country";
+            feature.properties?.name || "Unknown country";
 
-          return `<div style="padding:7px 10px;background:#111;color:#d6bd8b;border:1px solid #806b45;font:12px Georgia,serif">${name}</div>`;
-        })
-        .onPolygonClick(feature => {
-          const country = {
-            name:
-              feature.properties?.name ||
-              feature.properties?.NAME ||
-              "Unknown country",
-            properties: feature.properties || {}
-          };
-
-          document.dispatchEvent(
-            new CustomEvent("archive:country-selected", {
-              detail: country
-            })
-          );
+          return `<div style="background:#111;padding:8px 11px;color:#d4b77e;border:1px solid #806b45;font-family:Georgia,serif">${name}</div>`;
         })
         .onPolygonHover(feature => {
           container.style.cursor = feature ? "pointer" : "grab";
+        })
+        .onPolygonClick(feature => {
+          const name =
+            feature.properties?.name || "Unknown country";
+
+          document.dispatchEvent(
+            new CustomEvent("archive:country-selected", {
+              detail: { name }
+            })
+          );
         });
 
-      watchResize(container, atlasGlobe);
-      setContainerMessage(container, "SELECT A COUNTRY");
+      observeSize(container, atlasInstance, 520);
 
-      return atlasGlobe;
+      status(container, "SELECT A COUNTRY");
+
+      return atlasInstance;
     } catch (error) {
-      console.error("Atlas globe:", error);
-      setContainerMessage(container, "MAP ERROR — check connection");
+      console.error("Atlas initialization failed:", error);
+      status(container, "WORLD MAP COULD NOT LOAD");
       return null;
     }
   }
 
   function resize() {
-    if (heroGlobe) {
+    if (heroInstance) {
       const container = document.getElementById("hero-globe");
+
       if (container) {
-        heroGlobe
+        heroInstance
           .width(Math.max(container.clientWidth, 280))
-          .height(Math.max(container.clientHeight, 260));
+          .height(Math.max(container.clientHeight, 320));
       }
     }
 
-    if (atlasGlobe) {
+    if (atlasInstance) {
       const container = document.getElementById("atlas-globe");
+
       if (container) {
-        atlasGlobe
+        atlasInstance
           .width(Math.max(container.clientWidth, 280))
-          .height(Math.max(container.clientHeight, 260));
+          .height(Math.max(container.clientHeight, 520));
       }
     }
   }
@@ -336,11 +364,6 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     initHero();
-
-    document.addEventListener("archive:open-atlas", () => {
-      initAtlas();
-      setTimeout(resize, 150);
-    });
 
     window.addEventListener("resize", resize);
   });
