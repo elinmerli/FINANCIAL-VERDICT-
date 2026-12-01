@@ -1,34 +1,78 @@
 "use strict";
 
 (() => {
-  const WORLD_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
-  const GOLD = "#c6a15b";
-  const GLOW = "#e7c984";
+  const WORLD_URL =
+    "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json";
 
-  let worldFeatures = [];
-  let countries = [];
-  let instances = [];
-  let started = false;
+  const NAME_TO_CODE = {
+    "United States of America": "USA",
+    "United States": "USA",
+    "China": "CHN",
+    "Japan": "JPN",
+    "Germany": "DEU",
+    "India": "IND",
+    "United Kingdom": "GBR",
+    "France": "FRA",
+    "Poland": "POL",
+    "Brazil": "BRA",
+    "Canada": "CAN",
+    "Italy": "ITA",
+    "South Korea": "KOR",
+    "Republic of Korea": "KOR",
+    "Australia": "AUS",
+    "Russia": "RUS",
+    "Russian Federation": "RUS",
+    "Mexico": "MEX",
+    "Spain": "ESP",
+    "Netherlands": "NLD",
+    "Switzerland": "CHE",
+    "Sweden": "SWE",
+    "Norway": "NOR",
+    "Turkey": "TUR",
+    "Türkiye": "TUR",
+    "Indonesia": "IDN",
+    "Saudi Arabia": "SAU",
+    "South Africa": "ZAF",
+    "Argentina": "ARG",
+    "Belgium": "BEL",
+    "Austria": "AUT",
+    "Denmark": "DNK",
+    "Finland": "FIN",
+    "Ireland": "IRL",
+    "Israel": "ISR",
+    "Singapore": "SGP",
+    "Thailand": "THA",
+    "Vietnam": "VNM",
+    "Egypt": "EGY",
+    "Pakistan": "PAK",
+    "Portugal": "PRT",
+    "Greece": "GRC",
+    "Czechia": "CZE",
+    "Czech Republic": "CZE",
+    "Hungary": "HUN",
+    "New Zealand": "NZL",
+    "Chile": "CHL",
+    "Colombia": "COL",
+    "Peru": "PER"
+  };
 
-  function countryByNumeric(id) {
-    const code = String(id || "").padStart(3, "0");
-    return countries.find(c => String(c.code).padStart(3, "0") === code);
-  }
+  let worldFeatures = null;
+  const instances = new Map();
 
-  function showSelected(feature) {
-    const country = countryByNumeric(feature.id);
-    if (!country) return;
+  function emitCountry(code, name) {
+    if (!code) return;
 
     window.dispatchEvent(new CustomEvent("archive:country-selected", {
-      detail: country
+      detail: { code, name }
     }));
   }
 
-  function createGlobe(elementId) {
-    const element = document.getElementById(elementId);
-    if (!element || typeof window.Globe !== "function" || !worldFeatures.length) return null;
+  function createGlobe(element, id) {
+    if (!element || typeof window.Globe !== "function") return null;
 
-    element.innerHTML = "";
+    if (instances.has(id)) {
+      return instances.get(id);
+    }
 
     const globe = window.Globe()(element)
       .width(element.clientWidth || 500)
@@ -37,77 +81,128 @@
       .showAtmosphere(true)
       .atmosphereColor("#9a773d")
       .atmosphereAltitude(0.13)
-      .polygonsData(worldFeatures)
-      .polygonCapColor(feature => {
-        const c = countryByNumeric(feature.id);
-        return c ? "rgba(190,148,72,0.65)" : "rgba(80,68,45,0.45)";
-      })
-      .polygonSideColor(() => "rgba(90,65,28,0.35)")
-      .polygonStrokeColor(() => "rgba(222,183,112,0.38)")
-      .polygonAltitude(feature => countryByNumeric(feature.id) ? 0.008 : 0.002)
+      .showGraticules(true)
+      .graticulesColor(() => "rgba(183,145,78,0.12)")
+      .polygonsData(worldFeatures || [])
+      .polygonCapColor(() => "rgba(174,130,59,0.23)")
+      .polygonSideColor(() => "rgba(92,67,31,0.25)")
+      .polygonStrokeColor(() => "rgba(206,168,103,0.52)")
+      .polygonAltitude(() => 0.008)
       .polygonLabel(feature => {
-        const c = countryByNumeric(feature.id);
-        return c ? `<b style="color:#e7c984">${c.name}</b><br><small>${c.region}</small>` : "";
+        const name = feature.properties?.name || "Unknown";
+        return `<div style="padding:6px 9px;background:#111;border:1px solid #80683d;color:#e2c17b;font:11px Arial">${name}</div>`;
       })
-      .onPolygonClick(showSelected)
+      .onPolygonClick(feature => {
+        const name = feature.properties?.name || "";
+        emitCountry(NAME_TO_CODE[name], name);
+      })
       .onPolygonHover(feature => {
         element.style.cursor = feature ? "pointer" : "grab";
       });
 
+    globe.globeMaterial({
+      color: "#17140e",
+      emissive: "#30220e",
+      emissiveIntensity: 0.28,
+      shininess: 0.55
+    });
+
     globe.controls().autoRotate = true;
-    globe.controls().autoRotateSpeed = 0.35;
+    globe.controls().autoRotateSpeed = 0.38;
     globe.controls().enableDamping = true;
-    globe.pointOfView({ lat: 20, lng: 5, altitude: 2.25 }, 0);
+    globe.controls().dampingFactor = 0.08;
+    globe.controls().minDistance = 130;
+    globe.controls().maxDistance = 450;
 
-    const resize = () => {
-      if (!element.isConnected) return;
-      globe.width(element.clientWidth || 500);
-      globe.height(element.clientHeight || 300);
-    };
+    globe.pointOfView({ lat: 20, lng: 8, altitude: 2.25 }, 0);
 
-    window.addEventListener("resize", resize);
-    instances.push({ globe, element, resize });
+    instances.set(id, globe);
     return globe;
   }
 
+  function resizeGlobe(id) {
+    const globe = instances.get(id);
+    if (!globe) return;
+
+    const element = globe._destructor
+      ? null
+      : document.getElementById(id);
+
+    if (!element) return;
+
+    globe.width(element.clientWidth || 500);
+    globe.height(element.clientHeight || 300);
+  }
+
+  async function loadWorld() {
+    if (worldFeatures) return worldFeatures;
+
+    const response = await fetch(WORLD_URL);
+
+    if (!response.ok) {
+      throw new Error("Не удалось загрузить карту мира");
+    }
+
+    const topology = await response.json();
+
+    if (!window.topojson) {
+      throw new Error("Библиотека TopoJSON не загружена");
+    }
+
+    const object =
+      topology.objects.countries ||
+      Object.values(topology.objects)[0];
+
+    worldFeatures = window.topojson.feature(
+      topology,
+      object
+    ).features;
+
+    return worldFeatures;
+  }
+
   async function init() {
-    if (started) return;
-    started = true;
-
-    const status = document.getElementById("globe-status");
-
     try {
-      const [topology, directory] = await Promise.all([
-        fetch(WORLD_URL).then(response => {
-          if (!response.ok) throw new Error("World map download failed");
-          return response.json();
-        }),
-        window.ArchiveData.getCountries()
-      ]);
+      await loadWorld();
 
-      countries = directory;
-      worldFeatures = window.topojson.feature(
-        topology,
-        topology.objects.countries
-      ).features;
+      createGlobe(
+        document.getElementById("hero-globe"),
+        "hero-globe"
+      );
 
-      createGlobe("hero-globe");
-      createGlobe("atlas-globe");
+      createGlobe(
+        document.getElementById("atlas-globe"),
+        "atlas-globe"
+      );
 
-      if (status) status.textContent = `${countries.length} COUNTRIES AVAILABLE`;
-      window.dispatchEvent(new CustomEvent("archive:globe-ready", {
-        detail: { countries }
-      }));
+      const status = document.getElementById("globe-status");
+      if (status) status.textContent = "КАРТА АКТИВНА";
+
+      requestAnimationFrame(() => {
+        resizeGlobe("hero-globe");
+        resizeGlobe("atlas-globe");
+      });
     } catch (error) {
       console.error("Globe error:", error);
-      if (status) status.textContent = "MAP DATA UNAVAILABLE";
-      ["hero-globe", "atlas-globe"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.innerHTML = '<div class="empty-row">World map could not be loaded. Check your internet connection and reload the page.</div>';
-      });
+
+      const status = document.getElementById("globe-status");
+      if (status) status.textContent = "Карта недоступна";
     }
   }
 
-  window.ArchiveGlobe = { init };
-  document.addEventListener("DOMContentLoaded", init);
+  window.addEventListener("resize", () => {
+    resizeGlobe("hero-globe");
+    resizeGlobe("atlas-globe");
+  });
+
+  window.ArchiveGlobe = {
+    init,
+    emitCountry
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
 })();
