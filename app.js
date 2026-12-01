@@ -1,206 +1,456 @@
-
 "use strict";
 
 (() => {
-  const C = window.MA_CONFIG;
-  const $ = id => document.getElementById(id);
+  const CONFIG = window.MA_CONFIG;
 
-  if (!C) {
-    console.error("MA_CONFIG не найден.");
+  if (!CONFIG) {
+    console.error("MA_CONFIG was not loaded.");
     return;
   }
 
+  const $ = (id) => document.getElementById(id);
+
   const state = {
-    category: C.defaultCategory,
-    symbol: C.defaultSymbol,
-    interval: C.defaultInterval,
+    category: CONFIG.defaultCategory,
+    symbol: CONFIG.defaultSymbol,
+    interval: CONFIG.defaultInterval,
+    candles: [],
+    quote: null,
+    orderBook: null,
     chart: null,
-    candles: null,
+    candleSeries: null,
+    volumeSeries: null,
     volumeChart: null,
-    volume: null,
+    volumeHistogram: null,
     refreshTimer: null,
-    candleTimer: null,
-    requestId: 0,
-    cache: {},
-    tvWidget: null
+    resizeObserver: null,
+    requestNumber: 0,
+    activeBinanceBase: CONFIG.binanceBases[0],
+    chartReady: false
   };
 
-  const number = value => {
+  const number = (value, digits = 2) => {
     const n = Number(value);
-    return Number.isFinite(n) ? n : null;
+    if (!Number.isFinite(n)) return "—";
+
+    return n.toLocaleString("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits
+    });
   };
 
-  function text(id, value) {
-    const el = $(id);
-    if (el) el.textContent = value == null || value === "" ? "—" : String(value);
-  }
-
-  function price(value) {
-    const n = number(value);
-    if (n === null) return "—";
+  const compact = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
 
     return new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: n >= 100 ? 2 : n >= 1 ? 2 : 4,
-      maximumFractionDigits: n >= 100 ? 2 : n >= 1 ? 4 : 7
-    }).format(n);
-  }
-
-  function compact(value) {
-    const n = number(value);
-    return n === null ? "—" : new Intl.NumberFormat("en-US", {
       notation: "compact",
       maximumFractionDigits: 2
     }).format(n);
-  }
+  };
 
-  function pct(value) {
-    const n = number(value);
-    return n === null ? "—" : `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
-  }
+  const signedPercent = (value) => {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
 
-  function color(id, value) {
+    return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
+  };
+
+  const setText = (id, value) => {
     const el = $(id);
+    if (el) el.textContent = value == null ? "—" : String(value);
+  };
+
+  const setClass = (id, className) => {
+    const el = $(id);
+    if (el) el.className = className;
+  };
+
+  const selectedInstrument = () => {
+    const group = CONFIG.categories[state.category];
+    return group.instruments.find(item => item.symbol === state.symbol)
+      || group.instruments[0];
+  };
+
+  const isCrypto = () => state.category === "crypto";
+
+  function setMessage(message, type = "") {
+    const strip = $("error-strip");
+    if (strip) strip.className = `error-strip ${type}`;
+
+    setText("error-message", message);
+  }
+
+  function setConnection(status, color) {
+    const el = $("connection-indicator");
     if (!el) return;
 
-    el.classList.remove("positive", "negative");
-
-    const n = number(value);
-    if (n !== null) el.classList.add(n >= 0 ? "positive" : "negative");
+    el.textContent = status;
+    el.style.color = color || "var(--gold)";
   }
 
-  function timeNow() {
-    return new Date().toLocaleTimeString("ru-RU");
+  function updateClock() {
+    const now = new Date();
+
+    setText(
+      "market-clock",
+      now.toISOString().slice(11, 19) + " UTC"
+    );
+
+    setText(
+      "current-date",
+      now.toISOString().slice(0, 10)
+    );
+
+    setText(
+      "footer-time",
+      "UTC " + now.toISOString().slice(11, 19)
+    );
   }
 
-  function category() {
-    return C.categories[state.category];
+  function clearStats(message = "—") {
+    const ids = [
+      "current-price", "price-change",
+      "stat-high", "stat-low", "stat-volume",
+      "stat-change", "stat-bid", "stat-ask",
+      "detail-last", "detail-change", "detail-high",
+      "detail-low", "detail-open", "detail-base-volume",
+      "detail-quote-volume", "detail-bid", "detail-ask",
+      "detail-spread", "indicator-rsi", "indicator-ema",
+      "indicator-ema50", "indicator-volatility",
+      "orderbook-spread", "volume-summary"
+    ];
+
+    ids.forEach(id => setText(id, message));
+
+    ["orderbook-asks", "orderbook-bids"].forEach(id => {
+      const el = $(id);
+      if (el) el.replaceChildren();
+    });
   }
 
-  function instrument() {
-    return category().instruments.find(x => x.symbol === state.symbol);
-  }
+  function setInstrumentHeader() {
+    const instrument = selectedInstrument();
 
-  async function getJSON(url) {
-    const response = await fetch(url, { cache: "no-store" });
-    const data = await response.json().catch(() => ({}));
+    setText("instrument-category", CONFIG.categories[state.category].title);
+    setText("instrument-name", instrument.name);
+    setText("instrument-symbol", instrument.symbol);
+    setText("instrument-subtitle", `${instrument.name} · ${instrument.symbol}`);
+    setText("chart-instrument", instrument.symbol);
 
-    if (!response.ok || data.status === "error" || data.code || data.error) {
-      throw new Error(data.message || data.error || `HTTP ${response.status}`);
+    if (state.category === "crypto") {
+      setText("chart-source", "SOURCE: BINANCE PUBLIC API");
+      setText("statistics-source", "SOURCE: BINANCE SPOT API");
+    } else {
+      setText("chart-source", "SOURCE: TRADINGVIEW");
+      setText("statistics-source", "LIVE STATISTICS NOT AVAILABLE FROM THIS EMBED");
     }
+  }
+
+  function updateActiveButtons() {
+    document.querySelectorAll("[data-category]").forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.category === state.category
+      );
+    });
+
+    document.querySelectorAll("[data-interval]").forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.interval === state.interval
+      );
+    });
+  }
+
+  function makeUrl(base, endpoint, params = {}) {
+    const url = new URL(`${base}/${endpoint}`);
+
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null) {
+        url.searchParams.set(key, String(value));
+      }
+    });
+
+    return url.toString();
+  }
+
+  async function fetchJson(url, timeout = 10000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout);
+
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        mode: "cors",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: { "Accept": "application/json" }
+      });
+
+      const text = await response.text();
+
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error(`Invalid JSON response (HTTP ${response.status})`);
+      }
+
+      if (!response.ok) {
+        const message = data && data.msg ? data.msg : response.statusText;
+        throw new Error(`HTTP ${response.status}: ${message}`);
+      }
+
+      if (data && data.code && Number(data.code) < 0) {
+        throw new Error(data.msg || `API error ${data.code}`);
+      }
+
+      return data;
+    } catch (error) {
+      if (error.name === "AbortError") {
+        throw new Error("Request timed out");
+      }
+
+      if (error instanceof TypeError) {
+        throw new Error("Network/CORS error: browser could not reach API");
+      }
+
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function binanceRequest(endpoint, params = {}) {
+    const failures = [];
+
+    const bases = [
+      state.activeBinanceBase,
+      ...CONFIG.binanceBases.filter(base => base !== state.activeBinanceBase)
+    ];
+
+    for (const base of bases) {
+      try {
+        const url = makeUrl(base, endpoint, params);
+        const result = await fetchJson(url);
+
+        state.activeBinanceBase = base;
+        return result;
+      } catch (error) {
+        failures.push(`${base}: ${error.message}`);
+      }
+    }
+
+    throw new Error(
+      "All Binance endpoints failed. " + failures.join(" | ")
+    );
+  }
+
+  async function loadCryptoQuote(symbol) {
+    const data = await binanceRequest("ticker/24hr", { symbol });
+
+    const price = Number(data.lastPrice);
+    const change = Number(data.priceChangePercent);
+
+    if (!Number.isFinite(price)) {
+      throw new Error("Binance returned an invalid last price");
+    }
+
+    state.quote = data;
+    renderQuote(data);
 
     return data;
   }
 
-  async function twelve(action, symbol, interval) {
-    if (!C.dataProxy || C.dataProxy.includes("YOUR-WORKER")) {
-      throw new Error("Сначала подключи адрес Cloudflare Worker в config.js.");
+  function renderQuote(data) {
+    const price = Number(data.lastPrice);
+    const change = Number(data.priceChangePercent);
+    const high = Number(data.highPrice);
+    const low = Number(data.lowPrice);
+    const open = Number(data.openPrice);
+    const baseVolume = Number(data.volume);
+    const quoteVolume = Number(data.quoteVolume);
+
+    setText("current-price", number(price, 2));
+
+    setText("price-change", signedPercent(change));
+    setClass(
+      "price-change",
+      `price-change ${change > 0 ? "positive" : change < 0 ? "negative" : "neutral"}`
+    );
+
+    setText("stat-high", number(high, 2));
+    setText("stat-low", number(low, 2));
+    setText("stat-volume", compact(quoteVolume));
+    setText("stat-change", signedPercent(change));
+
+    setText("detail-last", number(price, 4));
+    setText("detail-change", signedPercent(change));
+    setText("detail-high", number(high, 4));
+    setText("detail-low", number(low, 4));
+    setText("detail-open", number(open, 4));
+    setText("detail-base-volume", compact(baseVolume));
+    setText("detail-quote-volume", compact(quoteVolume));
+
+    setText("volume-summary", compact(quoteVolume) + " USDT");
+
+    setText("global-data-status", "LIVE DATA");
+    setText("last-updated", "Quote updated " + new Date().toLocaleTimeString());
+    setText("detail-updated", "UPDATED " + new Date().toLocaleTimeString());
+
+    setConnection("CONNECTED", "var(--green)");
+  }
+
+  async function loadCryptoCandles(symbol, interval) {
+    const data = await binanceRequest("klines", {
+      symbol,
+      interval: CONFIG.intervals[interval] || "1d",
+      limit: 300
+    });
+
+    if (!Array.isArray(data) || data.length === 0) {
+      throw new Error("Binance returned no candlesticks");
     }
 
-    const url = new URL(C.dataProxy);
-    url.searchParams.set("action", action);
-    url.searchParams.set("symbol", symbol);
+    const candles = data.map(row => ({
+      time: Math.floor(Number(row[0]) / 1000),
+      open: Number(row[1]),
+      high: Number(row[2]),
+      low: Number(row[3]),
+      close: Number(row[4]),
+      volume: Number(row[5])
+    })).filter(candle =>
+      Number.isFinite(candle.time) &&
+      Number.isFinite(candle.open) &&
+      Number.isFinite(candle.high) &&
+      Number.isFinite(candle.low) &&
+      Number.isFinite(candle.close)
+    );
 
-    if (interval) url.searchParams.set("interval", interval);
+    if (candles.length < 2) {
+      throw new Error("Not enough valid candles returned");
+    }
 
-    return getJSON(url.toString());
+    state.candles = candles;
+
+    renderCandles(candles);
+    calculateIndicators(candles);
+    renderOhlc(candles[candles.length - 1]);
+
+    setText("chart-status", `Loaded ${candles.length} candles · Binance`);
+    setText("chart-updated", "UPDATED " + new Date().toLocaleTimeString());
+
+    return candles;
   }
 
-  function updateClock() {
-    const now = timeNow();
-    text("clock", now);
-    text("footer-time", new Date().toLocaleDateString("ru-RU"));
+  async function loadCryptoBook(symbol) {
+    const data = await binanceRequest("depth", {
+      symbol,
+      limit: 10
+    });
+
+    if (!data || !Array.isArray(data.bids) || !Array.isArray(data.asks)) {
+      throw new Error("Invalid order book response");
+    }
+
+    state.orderBook = data;
+    renderOrderBook(data);
+
+    return data;
   }
 
-  function setSource(source, status) {
-    text("data-source", source);
-    text("data-source-status", status);
-    text("detail-updated", timeNow());
-    text("chart-updated", `UPDATED ${timeNow()}`);
-  }
-
-  function setUnavailable(message) {
-    const ids = [
-      "stat-high", "stat-low", "stat-volume", "stat-change",
-      "stat-bid", "stat-ask", "detail-last", "detail-change",
-      "detail-high", "detail-low", "detail-open",
-      "detail-base-volume", "detail-quote-volume",
-      "detail-bid", "detail-ask", "detail-spread"
-    ];
-
-    ids.forEach(id => text(id, message));
-
-    text("current-price", message);
-    text("price-change", message);
-    text("indicator-rsi", "—");
-    text("indicator-ema", "—");
-    text("indicator-ema50", "—");
-    text("indicator-volatility", "—");
-    text("indicator-rsi-label", "No indicator data");
-    text("orderbook-asks", "");
-    text("orderbook-bids", "");
-    text("orderbook-spread", message);
+  function renderOhlc(candle) {
+    setText(
+      "chart-ohlc",
+      `O ${number(candle.open, 2)}  H ${number(candle.high, 2)}  L ${number(candle.low, 2)}  C ${number(candle.close, 2)}`
+    );
   }
 
   function createCharts() {
     if (!window.LightweightCharts) {
-      throw new Error("Библиотека Lightweight Charts не загрузилась.");
+      setMessage("Chart library did not load. Check internet access.", "error");
+      return false;
     }
 
-    const chartEl = $("price-chart");
-    const volumeEl = $("volume-chart");
+    const priceElement = $("price-chart");
+    const volumeElement = $("volume-chart");
 
-    if (state.chart) state.chart.remove();
-    if (state.volumeChart) state.volumeChart.remove();
+    if (!priceElement || !volumeElement) return false;
 
-    const baseOptions = {
+    if (state.chart) {
+      state.chart.remove();
+      state.chart = null;
+    }
+
+    if (state.volumeChart) {
+      state.volumeChart.remove();
+      state.volumeChart = null;
+    }
+
+    const commonOptions = {
       layout: {
-        background: { color: "#0d0f10" },
-        textColor: "#85877f",
-        fontFamily: "DM Mono, monospace"
+        background: { color: "#10100f" },
+        textColor: "#898579",
+        fontFamily: "DM Mono, monospace",
+        fontSize: 10
       },
       grid: {
-        vertLines: { color: "#1d2021" },
-        horzLines: { color: "#1d2021" }
+        vertLines: { color: "#1d1c18" },
+        horzLines: { color: "#1d1c18" }
       },
-      rightPriceScale: { borderColor: "#272a2b" },
-      timeScale: { borderColor: "#272a2b", timeVisible: true },
+      rightPriceScale: {
+        borderColor: "#292720",
+        scaleMargins: { top: 0.12, bottom: 0.12 }
+      },
+      timeScale: {
+        borderColor: "#292720",
+        timeVisible: true,
+        secondsVisible: false
+      },
       crosshair: {
-        mode: LightweightCharts.CrosshairMode.Normal
-      }
+        vertLine: { color: "#8f7950", width: 1, style: 2 },
+        horzLine: { color: "#8f7950", width: 1, style: 2 }
+      },
+      handleScroll: true,
+      handleScale: true
     };
 
-    state.chart = LightweightCharts.createChart(chartEl, {
-      ...baseOptions,
-      width: chartEl.clientWidth,
-      height: chartEl.clientHeight
+    state.chart = LightweightCharts.createChart(priceElement, {
+      ...commonOptions,
+      width: priceElement.clientWidth,
+      height: priceElement.clientHeight
     });
 
-    state.candles = state.chart.addCandlestickSeries({
-      upColor: "#64b995",
+    state.candleSeries = state.chart.addCandlestickSeries({
+      upColor: "#63b58b",
       downColor: "#d47770",
-      borderUpColor: "#64b995",
+      borderUpColor: "#63b58b",
       borderDownColor: "#d47770",
-      wickUpColor: "#64b995",
-      wickDownColor: "#d47770"
+      wickUpColor: "#63b58b",
+      wickDownColor: "#d47770",
+      priceLineColor: "#c8a96a"
     });
 
-    state.volumeChart = LightweightCharts.createChart(volumeEl, {
-      ...baseOptions,
-      width: volumeEl.clientWidth,
-      height: volumeEl.clientHeight,
-      timeScale: {
-        visible: false,
-        borderColor: "#272a2b"
+    state.volumeChart = LightweightCharts.createChart(volumeElement, {
+      ...commonOptions,
+      width: volumeElement.clientWidth,
+      height: volumeElement.clientHeight,
+      rightPriceScale: {
+        borderColor: "#292720",
+        scaleMargins: { top: 0.08, bottom: 0.05 }
       }
     });
 
-    state.volume = state.volumeChart.addHistogramSeries({
+    state.volumeHistogram = state.volumeChart.addHistogramSeries({
       priceFormat: { type: "volume" },
-      priceScaleId: ""
+      priceScaleId: "",
+      lastValueVisible: false,
+      priceLineVisible: false
     });
 
     state.volumeChart.priceScale("").applyOptions({
-      scaleMargins: { top: 0.1, bottom: 0 }
+      scaleMargins: { top: 0.08, bottom: 0 }
     });
 
     state.chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
@@ -209,80 +459,162 @@
       }
     });
 
-    if (state.resizeObserver) state.resizeObserver.disconnect();
-
-    state.resizeObserver = new ResizeObserver(() => {
-      if (state.chart) {
-        state.chart.applyOptions({
-          width: chartEl.clientWidth,
-          height: chartEl.clientHeight
-        });
-      }
-
-      if (state.volumeChart) {
-        state.volumeChart.applyOptions({
-          width: volumeEl.clientWidth,
-          height: volumeEl.clientHeight
-        });
+    state.volumeChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+      if (range && state.chart) {
+        state.chart.timeScale().setVisibleLogicalRange(range);
       }
     });
 
-    state.resizeObserver.observe(chartEl);
-    state.resizeObserver.observe(volumeEl);
-  }
-
-  function showCandles() {
-    $("price-chart").classList.remove("hidden");
-    $("volume-chart").classList.remove("hidden");
-    $("tradingview-chart").classList.add("hidden");
-
-    if (!state.chart) createCharts();
-  }
-
-  function showTradingView(item) {
-    $("price-chart").classList.add("hidden");
-    $("volume-chart").classList.add("hidden");
-    $("tradingview-chart").classList.remove("hidden");
-
-    if (!window.TradingView) {
-      $("tradingview-chart").textContent =
-        "TradingView не загрузился. Проверь подключение к интернету.";
-      return;
+    if (state.resizeObserver) {
+      state.resizeObserver.disconnect();
     }
 
-    $("tradingview-chart").replaceChildren();
+    state.resizeObserver = new ResizeObserver(() => {
+      if (!state.chart || !state.volumeChart) return;
 
-    state.tvWidget = new TradingView.widget({
-      autosize: true,
-      symbol: item.tv,
-      interval: state.interval.toUpperCase(),
-      timezone: "Etc/UTC",
-      theme: "dark",
-      style: "1",
-      locale: "en",
-      enable_publishing: false,
-      hide_top_toolbar: false,
-      hide_legend: false,
-      save_image: false,
-      backgroundColor: "#0d0f10",
-      gridColor: "#1d2021",
-      container_id: "tradingview-chart"
+      state.chart.applyOptions({
+        width: priceElement.clientWidth,
+        height: priceElement.clientHeight
+      });
+
+      state.volumeChart.applyOptions({
+        width: volumeElement.clientWidth,
+        height: volumeElement.clientHeight
+      });
     });
+
+    state.resizeObserver.observe(priceElement);
+    state.resizeObserver.observe(volumeElement);
+
+    state.chartReady = true;
+    return true;
   }
 
-  function toUnix(datetime) {
-    const value = String(datetime || "").replace(" ", "T");
-    const stamp = Date.parse(value.endsWith("Z") ? value : `${value}Z`);
-    return Math.floor(stamp / 1000);
+  function renderCandles(candles) {
+    if (!$("price-chart")) return;
+
+    $("price-chart").classList.remove("hidden");
+    $("tradingview-chart").classList.add("hidden");
+
+    if (!state.chart || !state.candleSeries) {
+      if (!createCharts()) return;
+    }
+
+    const chartData = candles.map(candle => ({
+      time: candle.time,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close
+    }));
+
+    const volumeData = candles.map(candle => ({
+      time: candle.time,
+      value: candle.volume,
+      color: candle.close >= candle.open
+        ? "rgba(99,181,139,.48)"
+        : "rgba(212,119,112,.48)"
+    }));
+
+    state.candleSeries.setData(chartData);
+    state.volumeHistogram.setData(volumeData);
+
+    state.chart.timeScale().fitContent();
+    state.volumeChart.timeScale().fitContent();
   }
 
-  function calculateEMA(values, period) {
+  function renderOrderBook(book) {
+    const asksElement = $("orderbook-asks");
+    const bidsElement = $("orderbook-bids");
+
+    if (!asksElement || !bidsElement) return;
+
+    asksElement.replaceChildren();
+    bidsElement.replaceChildren();
+
+    const asks = book.asks.slice(0, 5).reverse();
+    const bids = book.bids.slice(0, 5);
+
+    let askTotal = 0;
+    asks.forEach(item => askTotal += Number(item[1]));
+
+    let bidTotal = 0;
+    bids.forEach(item => bidTotal += Number(item[1]));
+
+    const maxTotal = Math.max(askTotal, bidTotal, 1);
+
+    let cumulativeAsk = 0;
+
+    asks.forEach(([price, amount]) => {
+      cumulativeAsk += Number(amount);
+
+      asksElement.appendChild(
+        createBookRow(
+          price,
+          amount,
+          cumulativeAsk,
+          cumulativeAsk / maxTotal * 100,
+          "ask"
+        )
+      );
+    });
+
+    let cumulativeBid = 0;
+
+    bids.forEach(([price, amount]) => {
+      cumulativeBid += Number(amount);
+
+      bidsElement.appendChild(
+        createBookRow(
+          price,
+          amount,
+          cumulativeBid,
+          cumulativeBid / maxTotal * 100,
+          "bid"
+        )
+      );
+    });
+
+    const bestBid = Number(book.bids[0][0]);
+    const bestAsk = Number(book.asks[0][0]);
+    const spread = bestAsk - bestBid;
+
+    setText("stat-bid", number(bestBid, 2));
+    setText("stat-ask", number(bestAsk, 2));
+    setText("detail-bid", number(bestBid, 4));
+    setText("detail-ask", number(bestAsk, 4));
+    setText("detail-spread", number(spread, 6));
+    setText("orderbook-spread", number(spread, 4));
+  }
+
+  function createBookRow(price, amount, total, width, type) {
+    const row = document.createElement("div");
+    row.className = `book-row ${type}`;
+
+    const depth = document.createElement("div");
+    depth.className = "book-depth";
+    depth.style.width = `${Math.max(0, Math.min(100, width))}%`;
+
+    const priceEl = document.createElement("span");
+    priceEl.className = "book-price";
+    priceEl.textContent = number(price, 2);
+
+    const amountEl = document.createElement("span");
+    amountEl.textContent = number(amount, 4);
+
+    const totalEl = document.createElement("span");
+    totalEl.textContent = number(total, 4);
+
+    row.append(depth, priceEl, amountEl, totalEl);
+    return row;
+  }
+
+  function ema(values, period) {
     if (values.length < period) return null;
 
-    let result = values.slice(0, period)
-      .reduce((a, b) => a + b, 0) / period;
-
     const multiplier = 2 / (period + 1);
+    let result = values.slice(0, period)
+      .reduce((sum, value) => sum + value, 0) / period;
 
     for (let i = period; i < values.length; i++) {
       result = (values[i] - result) * multiplier + result;
@@ -291,564 +623,453 @@
     return result;
   }
 
-  function calculateRSI(values, period = 14) {
+  function rsi(values, period = 14) {
     if (values.length <= period) return null;
 
-    let gain = 0;
-    let loss = 0;
+    let gains = 0;
+    let losses = 0;
 
     for (let i = 1; i <= period; i++) {
       const change = values[i] - values[i - 1];
-      if (change > 0) gain += change;
-      else loss -= change;
+
+      if (change >= 0) gains += change;
+      else losses -= change;
     }
 
-    let avgGain = gain / period;
-    let avgLoss = loss / period;
+    let averageGain = gains / period;
+    let averageLoss = losses / period;
 
     for (let i = period + 1; i < values.length; i++) {
       const change = values[i] - values[i - 1];
-      avgGain = (avgGain * (period - 1) + Math.max(change, 0)) / period;
-      avgLoss = (avgLoss * (period - 1) + Math.max(-change, 0)) / period;
+      const gain = Math.max(change, 0);
+      const loss = Math.max(-change, 0);
+
+      averageGain = ((averageGain * (period - 1)) + gain) / period;
+      averageLoss = ((averageLoss * (period - 1)) + loss) / period;
     }
 
-    if (avgLoss === 0) return 100;
-    return 100 - 100 / (1 + avgGain / avgLoss);
+    if (averageLoss === 0) return 100;
+
+    const rs = averageGain / averageLoss;
+    return 100 - (100 / (1 + rs));
   }
 
-  function updateIndicators(rows) {
-    const closes = rows.map(x => x.close);
-    const rsi = calculateRSI(closes);
-    const ema20 = calculateEMA(closes, 20);
-    const ema50 = calculateEMA(closes, 50);
+  function calculateIndicators(candles) {
+    const closes = candles.map(candle => candle.close);
 
-    const changes = closes.slice(-30);
+    const rsiValue = rsi(closes, 14);
+    const ema20 = ema(closes, 20);
+    const ema50 = ema(closes, 50);
+
+    const returns = [];
+
+    for (let i = 1; i < closes.length; i++) {
+      if (closes[i - 1] !== 0) {
+        returns.push((closes[i] - closes[i - 1]) / closes[i - 1]);
+      }
+    }
+
     let volatility = null;
 
-    if (changes.length > 1) {
-      const returns = [];
+    if (returns.length > 1) {
+      const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+      const variance = returns.reduce(
+        (sum, value) => sum + Math.pow(value - mean, 2),
+        0
+      ) / (returns.length - 1);
 
-      for (let i = 1; i < changes.length; i++) {
-        returns.push((changes[i] - changes[i - 1]) / changes[i - 1]);
-      }
-
-      const avg = returns.reduce((a, b) => a + b, 0) / returns.length;
-      const variance = returns.reduce((sum, x) => sum + (x - avg) ** 2, 0) / returns.length;
       volatility = Math.sqrt(variance) * 100;
     }
 
-    text("indicator-rsi", rsi === null ? "—" : rsi.toFixed(2));
-    text("indicator-rsi-label", rsi === null ? "Not enough candles" :
-      rsi >= 70 ? "Upper range" : rsi <= 30 ? "Lower range" : "Middle range");
-    text("indicator-ema", ema20 === null ? "—" : price(ema20));
-    text("indicator-ema50", ema50 === null ? "—" : price(ema50));
-    text("indicator-volatility", volatility === null ? "—" : `${volatility.toFixed(2)}%`);
-  }
+    setText("indicator-rsi", rsiValue === null ? "Insufficient candles" : number(rsiValue, 2));
+    setText("indicator-ema", ema20 === null ? "Insufficient candles" : number(ema20, 2));
+    setText("indicator-ema50", ema50 === null ? "Insufficient candles" : number(ema50, 2));
+    setText("indicator-volatility", volatility === null ? "Insufficient candles" : number(volatility, 3) + "%");
 
-  function drawCandles(rows) {
-    if (!rows.length) throw new Error("Источник не вернул свечи.");
-
-    showCandles();
-
-    const clean = rows
-      .filter(x => Number.isFinite(x.time) && Number.isFinite(x.open) &&
-        Number.isFinite(x.high) && Number.isFinite(x.low) &&
-        Number.isFinite(x.close))
-      .sort((a, b) => a.time - b.time);
-
-    state.candles.setData(clean);
-
-    state.volume.setData(clean.map(x => ({
-      time: x.time,
-      value: x.volume || 0,
-      color: x.close >= x.open
-        ? "rgba(100,185,149,.55)"
-        : "rgba(212,119,112,.55)"
-    })));
-
-    state.chart.timeScale().fitContent();
-    state.volumeChart.timeScale().fitContent();
-
-    const last = clean[clean.length - 1];
-
-    text("chart-ohlc",
-      `O ${price(last.open)}  H ${price(last.high)}  L ${price(last.low)}  C ${price(last.close)}`
+    setText(
+      "indicator-note",
+      `Calculated from ${candles.length} loaded candles · RSI period 14`
     );
-
-    updateIndicators(clean);
   }
 
-  function updateQuote(q) {
-    const last = q.close;
-    const change = q.percent_change;
-    const volume = q.volume;
+  function showTradingView(instrument) {
+    const chartElement = $("price-chart");
+    const tvElement = $("tradingview-chart");
 
-    text("current-price", price(last));
-    text("price-change", `${pct(change)} · ${q.currency || ""}`);
-    color("price-change", change);
+    if (!chartElement || !tvElement) return;
 
-    text("stat-high", price(q.high));
-    text("stat-low", price(q.low));
-    text("stat-volume", compact(volume));
-    text("stat-change", pct(change));
-    color("stat-change", change);
+    chartElement.classList.add("hidden");
+    tvElement.classList.remove("hidden");
+    tvElement.replaceChildren();
 
-    text("detail-last", price(last));
-    text("detail-change", pct(change));
-    color("detail-change", change);
-    text("detail-high", price(q.high));
-    text("detail-low", price(q.low));
-    text("detail-open", price(q.open));
+    const wrapper = document.createElement("div");
+    wrapper.className = "tradingview-widget-container";
+    wrapper.style.width = "100%";
+    wrapper.style.height = "100%";
 
-    text("detail-base-volume", compact(volume));
-    text("detail-quote-volume", "Not supplied");
+    const widget = document.createElement("div");
+    widget.className = "tradingview-widget-container__widget";
+    widget.style.width = "100%";
+    widget.style.height = "100%";
 
-    // Twelve Data quote does not provide order-book bid/ask fields.
-    text("stat-bid", "Not supplied");
-    text("stat-ask", "Not supplied");
-    text("detail-bid", "Not supplied");
-    text("detail-ask", "Not supplied");
-    text("detail-spread", "Not supplied");
-    text("orderbook-asks", "");
-    text("orderbook-bids", "");
-    text("orderbook-spread", "Order book not supplied by this API");
+    const script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+    script.async = true;
 
-    text("overview-sp", "—");
-    text("overview-nasdaq", "—");
+    const config = {
+      autosize: true,
+      symbol: instrument.tv,
+      interval: state.interval === "1m" ? "1" :
+        state.interval === "5m" ? "5" :
+        state.interval === "15m" ? "15" :
+        state.interval === "1h" ? "60" :
+        state.interval === "4h" ? "240" :
+        state.interval === "1w" ? "W" : "D",
+      timezone: "Etc/UTC",
+      theme: "dark",
+      style: "1",
+      locale: "en",
+      backgroundColor: "#10100f",
+      gridColor: "rgba(200,169,106,0.08)",
+      hide_top_toolbar: false,
+      hide_legend: false,
+      save_image: false,
+      calendar: false,
+      hide_volume: false,
+      support_host: "https://www.tradingview.com"
+    };
 
-    state.cache[state.symbol] = q;
-    renderWatchlist();
-    renderMarketTable();
+    script.textContent = JSON.stringify(config);
+
+    wrapper.append(widget, script);
+    tvElement.appendChild(wrapper);
+
+    setText("chart-status", "Chart provided by TradingView");
+    setText("chart-updated", "TRADINGVIEW EMBED");
+    setText("chart-ohlc", "OHLC statistics are not supplied by this embed");
   }
 
-  async function loadTwelveQuote(requestId) {
-    const item = instrument();
-    const q = await twelve("quote", item.td);
+  function setUnavailable(message) {
+    setText("global-data-status", "DATA LIMITED");
+    setText("last-updated", message);
+    setText("chart-status", message);
+    setText("chart-updated", "NO CANDLE DATA");
 
-    if (requestId !== state.requestId) return;
+    setText("indicator-rsi", "—");
+    setText("indicator-ema", "—");
+    setText("indicator-ema50", "—");
+    setText("indicator-volatility", "—");
+    setText("indicator-note", "No candle data available for calculation.");
 
-    if (!q.close) throw new Error("Провайдер не вернул котировку для этого инструмента.");
-
-    updateQuote(q);
-    setSource("Twelve Data", "Quote received");
-    text("market-status", "DATA CONNECTED");
-  }
-
-  async function loadTwelveCandles(requestId) {
-    const item = instrument();
-    const interval = C.intervals[state.interval];
-
-    const data = await twelve("series", item.td, interval);
-
-    if (requestId !== state.requestId) return;
-
-    if (!Array.isArray(data.values) || !data.values.length) {
-      throw new Error("Провайдер не вернул исторические свечи.");
-    }
-
-    const rows = data.values.map(x => ({
-      time: toUnix(x.datetime),
-      open: Number(x.open),
-      high: Number(x.high),
-      low: Number(x.low),
-      close: Number(x.close),
-      volume: Number(x.volume || 0)
-    })).filter(x => Number.isFinite(x.time));
-
-    drawCandles(rows);
-  }
-
-  async function loadCryptoQuote(requestId) {
-    const item = instrument();
-
-    const q = await getJSON(
-      `${C.binanceBase}/ticker/24hr?symbol=${encodeURIComponent(item.symbol)}`
-    );
-
-    if (requestId !== state.requestId) return;
-
-    text("current-price", price(q.lastPrice));
-    text("price-change", `${pct(q.priceChangePercent)} · 24H`);
-    color("price-change", q.priceChangePercent);
-
-    text("stat-high", price(q.highPrice));
-    text("stat-low", price(q.lowPrice));
-    text("stat-volume", compact(q.quoteVolume));
-    text("stat-change", pct(q.priceChangePercent));
-    color("stat-change", q.priceChangePercent);
-
-    text("detail-last", price(q.lastPrice));
-    text("detail-change", pct(q.priceChangePercent));
-    color("detail-change", q.priceChangePercent);
-    text("detail-high", price(q.highPrice));
-    text("detail-low", price(q.lowPrice));
-    text("detail-open", price(q.openPrice));
-    text("detail-base-volume", compact(q.volume));
-    text("detail-quote-volume", compact(q.quoteVolume));
-
-    state.cache[state.symbol] = q;
-    renderWatchlist();
-    renderMarketTable();
-
-    const book = await getJSON(
-      `${C.binanceBase}/depth?symbol=${encodeURIComponent(item.symbol)}&limit=10`
-    );
-
-    if (requestId !== state.requestId) return;
-
-    const bid = Number(book.bids[0]?.[0]);
-    const ask = Number(book.asks[0]?.[0]);
-
-    text("stat-bid", price(bid));
-    text("stat-ask", price(ask));
-    text("detail-bid", price(bid));
-    text("detail-ask", price(ask));
-
-    if (Number.isFinite(bid) && Number.isFinite(ask)) {
-      const spread = ask - bid;
-      text("detail-spread", `${price(spread)} (${(spread / bid * 100).toFixed(3)}%)`);
-      text("orderbook-spread", `Spread: ${price(spread)}`);
-    }
-
-    drawBook("orderbook-asks", book.asks.slice(0, 5).reverse(), "ask");
-    drawBook("orderbook-bids", book.bids.slice(0, 5), "bid");
-
-    setSource("Binance Public API", "Connected · Spot market");
-    text("market-status", "DATA CONNECTED");
-  }
-
-  function drawBook(id, levels, side) {
-    const box = $(id);
-    box.replaceChildren();
-
-    const max = Math.max(...levels.map(x => Number(x[1])), 1);
-
-    levels.forEach(level => {
-      const row = document.createElement("div");
-      row.className = `book-row ${side}`;
-
-      const depth = document.createElement("div");
-      depth.className = "depth";
-      depth.style.width = `${Number(level[1]) / max * 100}%`;
-
-      const p = document.createElement("span");
-      p.className = "book-price";
-      p.textContent = price(level[0]);
-
-      const amount = document.createElement("span");
-      amount.textContent = Number(level[1]).toFixed(4);
-
-      const total = document.createElement("span");
-      total.textContent = "—";
-
-      row.append(depth, p, amount, total);
-      box.append(row);
-    });
-  }
-
-  async function loadCryptoCandles(requestId) {
-    const item = instrument();
-
-    const data = await getJSON(
-      `${C.binanceBase}/klines?symbol=${encodeURIComponent(item.symbol)}&interval=${state.interval}&limit=300`
-    );
-
-    if (requestId !== state.requestId) return;
-
-    const rows = data.map(x => ({
-      time: Math.floor(Number(x[0]) / 1000),
-      open: Number(x[1]),
-      high: Number(x[2]),
-      low: Number(x[3]),
-      close: Number(x[4]),
-      volume: Number(x[5])
-    }));
-
-    drawCandles(rows);
-  }
-
-  function renderTabs() {
-    document.querySelectorAll(".market-tab").forEach(button => {
-      button.classList.toggle("active", button.dataset.category === state.category);
-    });
-  }
-
-  function renderIntervals() {
-    document.querySelectorAll("#timeframes button").forEach(button => {
-      button.classList.toggle("active", button.dataset.interval === state.interval);
-    });
-    text("detail-interval", state.interval.toUpperCase());
+    setMessage(message, "error");
+    setConnection("DATA ERROR", "var(--red)");
   }
 
   function renderWatchlist() {
-    const box = $("watchlist");
-    box.replaceChildren();
+    const container = $("watchlist");
+    if (!container) return;
 
-    const search = ($("instrument-search").value || "").toLowerCase();
+    const instruments = CONFIG.categories[state.category].instruments;
+    const search = ($("instrument-search")?.value || "").trim().toLowerCase();
 
-    const list = category().instruments.filter(item =>
-      `${item.name} ${item.symbol} ${item.short}`.toLowerCase().includes(search)
-    );
+    container.replaceChildren();
 
-    list.forEach(item => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "watch-item";
+    instruments
+      .filter(item =>
+        item.symbol.toLowerCase().includes(search) ||
+        item.name.toLowerCase().includes(search)
+      )
+      .forEach(item => {
+        const button = document.createElement("button");
+        button.className = "watch-item";
+        button.classList.toggle("selected", item.symbol === state.symbol);
 
-      if (item.symbol === state.symbol) button.classList.add("active");
+        const name = document.createElement("span");
+        name.className = "watch-name";
 
-      const left = document.createElement("span");
-      left.className = "watch-symbol";
+        const symbol = document.createElement("span");
+        symbol.className = "watch-symbol";
+        symbol.textContent = item.symbol;
 
-      const title = document.createElement("strong");
-      title.textContent = item.short;
+        const description = document.createElement("span");
+        description.className = "watch-description";
+        description.textContent = item.name;
 
-      const name = document.createElement("small");
-      name.textContent = item.name;
+        name.append(symbol, description);
 
-      left.append(title, name);
+        const values = document.createElement("span");
+        values.className = "watch-values";
 
-      const right = document.createElement("span");
-      right.className = "watch-price";
+        const price = document.createElement("span");
+        price.className = "watch-price";
+        price.textContent = item.symbol === state.symbol && state.quote
+          ? number(state.quote.lastPrice, 2)
+          : "—";
 
-      const cached = state.cache[item.symbol];
-      const p = document.createElement("strong");
-      const ch = document.createElement("small");
+        const change = document.createElement("span");
+        change.className = "watch-change";
+        change.textContent = item.symbol === state.symbol && state.quote
+          ? signedPercent(state.quote.priceChangePercent)
+          : "—";
 
-      if (state.category === "crypto" && cached) {
-        p.textContent = price(cached.lastPrice);
-        ch.textContent = pct(cached.priceChangePercent);
-        ch.className = Number(cached.priceChangePercent) >= 0 ? "positive" : "negative";
-      } else if (state.category !== "crypto" && cached) {
-        p.textContent = price(cached.close);
-        ch.textContent = pct(cached.percent_change);
-        ch.className = Number(cached.percent_change) >= 0 ? "positive" : "negative";
-      } else {
-        p.textContent = "Select";
-        ch.textContent = "Load data";
-      }
+        values.append(price, change);
+        button.append(name, values);
 
-      right.append(p, ch);
-      button.append(left, right);
+        button.addEventListener("click", () => {
+          selectInstrument(item.symbol);
+        });
 
-      button.addEventListener("click", () => selectInstrument(item.symbol));
-      box.append(button);
-    });
+        container.appendChild(button);
+      });
+
+    if (!container.children.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-row";
+      empty.textContent = "No matching instruments";
+      container.appendChild(empty);
+    }
   }
 
   function renderMarketTable() {
-    const body = $("market-table-body");
-    body.replaceChildren();
+    const tbody = $("market-table-body");
+    if (!tbody) return;
 
-    const instruments = category().instruments;
-    let count = 0;
+    tbody.replaceChildren();
+
+    const instruments = CONFIG.categories[state.category].instruments;
 
     instruments.forEach(item => {
-      const q = state.cache[item.symbol];
-      if (!q) return;
+      const tr = document.createElement("tr");
 
-      const isCrypto = state.category === "crypto";
+      const nameCell = document.createElement("td");
+      nameCell.textContent = item.name;
 
-      const values = isCrypto
-        ? [
-            item.short, "Crypto", price(q.lastPrice),
-            pct(q.priceChangePercent), price(q.highPrice),
-            price(q.lowPrice), compact(q.quoteVolume)
-          ]
-        : [
-            item.short, state.category.toUpperCase(), price(q.close),
-            pct(q.percent_change), price(q.high),
-            price(q.low), compact(q.volume)
-          ];
+      const symbolCell = document.createElement("td");
+      symbolCell.className = "table-symbol";
+      symbolCell.textContent = item.symbol;
 
-      const row = document.createElement("tr");
-      row.className = "table-instrument";
+      const cells = [nameCell, symbolCell];
 
-      values.forEach((value, index) => {
-        const cell = document.createElement("td");
-        cell.textContent = value;
+      const isSelected = item.symbol === state.symbol;
+      const quote = isSelected ? state.quote : null;
 
-        if (index === 3) {
-          const n = isCrypto ? q.priceChangePercent : q.percent_change;
-          cell.className = Number(n) >= 0 ? "positive" : "negative";
-        }
+      const priceCell = document.createElement("td");
+      priceCell.textContent = quote ? number(quote.lastPrice, 2) : "—";
 
-        row.append(cell);
-      });
+      const changeCell = document.createElement("td");
+      changeCell.textContent = quote ? signedPercent(quote.priceChangePercent) : "—";
 
-      row.addEventListener("click", () => selectInstrument(item.symbol));
-      body.append(row);
-      count++;
+      if (quote) {
+        changeCell.className = Number(quote.priceChangePercent) >= 0
+          ? "positive" : "negative";
+      }
+
+      const highCell = document.createElement("td");
+      highCell.textContent = quote ? number(quote.highPrice, 2) : "—";
+
+      const lowCell = document.createElement("td");
+      lowCell.textContent = quote ? number(quote.lowPrice, 2) : "—";
+
+      const volumeCell = document.createElement("td");
+      volumeCell.textContent = quote ? compact(quote.quoteVolume) : "—";
+
+      const statusCell = document.createElement("td");
+      statusCell.textContent = quote ? "LIVE" : "SELECT TO LOAD";
+      statusCell.className = quote ? "positive" : "";
+
+      cells.push(priceCell, changeCell, highCell, lowCell, volumeCell, statusCell);
+      cells.forEach(cell => tr.appendChild(cell));
+
+      tr.addEventListener("click", () => selectInstrument(item.symbol));
+      tbody.appendChild(tr);
     });
+  }
 
-    if (!count) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 7;
-      cell.className = "empty-row";
-      cell.textContent = "Выбери инструмент, чтобы загрузить его рыночные данные.";
-      row.append(cell);
-      body.append(row);
+  function clearNonCryptoStatistics() {
+    clearStats("Not supplied");
+    setText("indicator-note", "Select a crypto instrument for calculated indicators.");
+    setText("chart-status", "TradingView chart is loading.");
+    setText("global-data-status", "TRADINGVIEW CHART");
+    setConnection("CHART EMBED", "var(--gold)");
+  }
+
+  async function loadCrypto() {
+    const symbol = state.symbol;
+    const interval = state.interval;
+    const requestId = ++state.requestNumber;
+
+    setInstrumentHeader();
+    setMessage("Connecting to Binance public market data…");
+    setConnection("CONNECTING", "var(--gold)");
+
+    const results = await Promise.allSettled([
+      loadCryptoQuote(symbol),
+      loadCryptoCandles(symbol, interval),
+      loadCryptoBook(symbol)
+    ]);
+
+    if (requestId !== state.requestNumber) return;
+
+    const quoteResult = results[0];
+    const candleResult = results[1];
+    const bookResult = results[2];
+
+    const errors = [];
+
+    if (quoteResult.status === "rejected") {
+      errors.push("Quote: " + quoteResult.reason.message);
+    }
+
+    if (candleResult.status === "rejected") {
+      errors.push("Candles: " + candleResult.reason.message);
+    }
+
+    if (bookResult.status === "rejected") {
+      errors.push("Order book: " + bookResult.reason.message);
+      setText("stat-bid", "Unavailable");
+      setText("stat-ask", "Unavailable");
+      setText("detail-bid", "Unavailable");
+      setText("detail-ask", "Unavailable");
+      setText("detail-spread", "Unavailable");
+      setText("orderbook-spread", "Unavailable");
+    }
+
+    renderWatchlist();
+    renderMarketTable();
+
+    if (errors.length === 0) {
+      setMessage(
+        `Connected to Binance · ${state.activeBinanceBase}`,
+        "success"
+      );
+      setConnection("CONNECTED", "var(--green)");
+      setText("global-data-status", "LIVE DATA");
+    } else {
+      setMessage(errors.join(" | "), "error");
+      setConnection("PARTIAL DATA", "var(--gold)");
+      setText("global-data-status", "PARTIAL DATA");
     }
   }
 
-  function updateHeader(item) {
-    text("instrument-category", category().label);
-    text("instrument-subtitle", `${category().source} · Market data`);
-    text("chart-instrument", item.short);
+  async function loadNonCrypto() {
+    const instrument = selectedInstrument();
 
-    const heading = $("instrument-name");
-    heading.replaceChildren();
+    setInstrumentHeader();
+    clearNonCryptoStatistics();
+    showTradingView(instrument);
 
-    const name = document.createTextNode(item.name + " ");
-    const ticker = document.createElement("span");
-    ticker.textContent = item.short;
-    heading.append(name, ticker);
+    setText(
+      "chart-status",
+      `TradingView chart · ${instrument.tv}`
+    );
+
+    setMessage(
+      "TradingView chart loaded. Separate numerical statistics are not provided by this embed.",
+      "success"
+    );
+
+    renderWatchlist();
+    renderMarketTable();
   }
 
   async function loadSelected() {
-    const requestId = ++state.requestId;
-    const item = instrument();
+    clearTimeout(state.refreshTimer);
 
-    if (!item) return;
+    if (isCrypto()) {
+      await loadCrypto();
 
-    updateHeader(item);
-    renderWatchlist();
-    renderIntervals();
-    setUnavailable("Loading...");
-    text("market-status", "CONNECTING");
-
-    try {
-      if (state.category === "crypto") {
-        text("chart-source", "SOURCE: BINANCE PUBLIC API");
-        await Promise.all([
-          loadCryptoQuote(requestId),
-          loadCryptoCandles(requestId)
-        ]);
-      } else if (item.td) {
-        text("chart-source", "SOURCE: TWELVE DATA");
-
-        try {
-          showCandles();
-
-          await Promise.all([
-            loadTwelveQuote(requestId),
-            loadTwelveCandles(requestId)
-          ]);
-
-          setSource("Twelve Data", "Connected · Quote and candles");
-          text("market-status", "DATA CONNECTED");
-        } catch (error) {
-          console.error(error);
-          showTradingView(item);
-          setUnavailable("API data unavailable");
-          text("data-source-status", error.message);
-          text("chart-source", "SOURCE: TRADINGVIEW FALLBACK");
-          text("market-status", "PARTIAL DATA");
-        }
-      } else {
-        showTradingView(item);
-        setUnavailable("Not supplied by current API");
-        setSource("TradingView", "Chart only · Statistics API not connected");
-        text("chart-source", "SOURCE: TRADINGVIEW");
-        text("market-status", "CHART ONLY");
-      }
-    } catch (error) {
-      console.error(error);
-      setUnavailable("Data unavailable");
-      text("data-source-status", error.message);
-      text("chart-updated", "DATA REQUEST FAILED");
-      text("market-status", "CONNECTION ERROR");
-    }
-
-    renderWatchlist();
-  }
-
-  async function refreshQuoteOnly() {
-    const requestId = ++state.requestId;
-    const item = instrument();
-
-    if (!item) return;
-
-    try {
-      if (state.category === "crypto") {
-        await loadCryptoQuote(requestId);
-      } else if (item.td) {
-        await loadTwelveQuote(requestId);
-      }
-    } catch (error) {
-      console.warn("Quote refresh:", error);
-      text("data-source-status", error.message);
+      state.refreshTimer = setTimeout(() => {
+        if (isCrypto()) loadSelected();
+      }, CONFIG.refreshCrypto);
+    } else {
+      await loadNonCrypto();
     }
   }
 
-  function selectInstrument(symbol) {
+  async function selectInstrument(symbol) {
     state.symbol = symbol;
-    loadSelected();
-    restartRefresh();
-  }
+    state.quote = null;
+    state.orderBook = null;
+    state.candles = [];
 
-  function selectCategory(name) {
-    if (!C.categories[name]) return;
-
-    state.category = name;
-    state.symbol = C.categories[name].instruments[0].symbol;
-
-    renderTabs();
+    clearStats();
+    updateActiveButtons();
     renderWatchlist();
-    loadSelected();
-    restartRefresh();
+    renderMarketTable();
+
+    await loadSelected();
   }
 
-  function selectInterval(value) {
-    if (!C.intervals[value]) return;
+  async function selectCategory(category) {
+    if (!CONFIG.categories[category]) return;
 
-    state.interval = value;
-    renderIntervals();
-    loadSelected();
-    restartRefresh();
-  }
+    clearTimeout(state.refreshTimer);
 
-  function restartRefresh() {
-    clearInterval(state.refreshTimer);
-    clearInterval(state.candleTimer);
+    state.category = category;
+    state.symbol = CONFIG.categories[category].instruments[0].symbol;
+    state.quote = null;
+    state.orderBook = null;
+    state.candles = [];
 
-    if (state.category === "crypto") {
-      state.refreshTimer = setInterval(refreshQuoteOnly, C.refreshCrypto);
-      state.candleTimer = setInterval(loadSelected, 60000);
-    } else if (instrument()?.td) {
-      state.refreshTimer = setInterval(refreshQuoteOnly, C.refreshOther);
-      state.candleTimer = setInterval(loadSelected, 900000);
-    }
+    clearStats();
+    updateActiveButtons();
+    setInstrumentHeader();
+    renderWatchlist();
+    renderMarketTable();
+
+    await loadSelected();
   }
 
   function bindEvents() {
-    $("market-tabs").addEventListener("click", event => {
+    $("market-tabs")?.addEventListener("click", event => {
       const button = event.target.closest("[data-category]");
-      if (button) selectCategory(button.dataset.category);
+      if (!button) return;
+      selectCategory(button.dataset.category);
     });
 
-    $("timeframes").addEventListener("click", event => {
+    $("timeframes")?.addEventListener("click", event => {
       const button = event.target.closest("[data-interval]");
-      if (button) selectInterval(button.dataset.interval);
+      if (!button) return;
+
+      const interval = button.dataset.interval;
+      if (!CONFIG.intervals[interval]) return;
+
+      state.interval = interval;
+      updateActiveButtons();
+
+      if (isCrypto()) {
+        loadSelected();
+      } else {
+        showTradingView(selectedInstrument());
+      }
     });
 
-    $("instrument-search").addEventListener("input", renderWatchlist);
+    $("instrument-search")?.addEventListener("input", renderWatchlist);
+
+    window.addEventListener("beforeunload", () => {
+      clearTimeout(state.refreshTimer);
+
+      if (state.resizeObserver) {
+        state.resizeObserver.disconnect();
+      }
+    });
   }
 
-  function init() {
+  function initialize() {
     updateClock();
     setInterval(updateClock, 1000);
 
     bindEvents();
-    renderTabs();
-    renderIntervals();
+    updateActiveButtons();
+    setInstrumentHeader();
     renderWatchlist();
+    renderMarketTable();
 
-    loadSelected();
-    restartRefresh();
+    if (isCrypto()) {
+      loadSelected();
+    }
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  initialize();
 })();
-
