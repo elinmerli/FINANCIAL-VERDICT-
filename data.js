@@ -75,7 +75,7 @@
   async function getCountriesGDP() {
     const url =
       `${config.sources.worldBank}/country/all/indicator/NY.GDP.MKTP.CD` +
-      "?format=json&per_page=300&date=2022:2025";
+      "?format=json&per_page=1000&date=2022:2025";
 
     const result = await getJSON(url);
     const observations = result?.[1] || [];
