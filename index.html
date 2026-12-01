@@ -1,211 +1,544 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090907">
-  <meta name="description" content="The Monetary Archive — global economy and financial data">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090909">
+  <meta name="description" content="The Monetary Archive — мировые рынки, экономика и финансовая статистика.">
   <title>The Monetary Archive — Global Finance</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="styles.css">
-  <script src="https://unpkg.com/globe.gl@2.45.0/dist/globe.gl.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+
+  <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
 </head>
 
 <body>
-<div class="app-shell">
+  <div class="app-shell">
 
-  <aside class="sidebar">
-    <a class="brand" href="#" data-page="global">
-      <span class="brand-mark">M</span>
-      <span class="brand-copy">
-        <strong>THE MONETARY</strong>
-        <small>ARCHIVE · EST. 2024</small>
-      </span>
-    </a>
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <a class="brand" href="#" data-page-link="global">
+        <span class="brand-symbol">M</span>
+        <span class="brand-copy">
+          <strong>THE MONETARY</strong>
+          <small>ARCHIVE · EST. 2024</small>
+        </span>
+      </a>
 
-    <div class="side-label">MAIN TERMINAL</div>
-    <nav class="navigation">
-      <button class="nav-link active" data-page="global"><span>◈</span> Global overview</button>
-      <button class="nav-link" data-page="countries"><span>◎</span> Countries</button>
-      <button class="nav-link" data-page="economy"><span>▤</span> World economy</button>
-      <button class="nav-link" data-page="stocks"><span>▥</span> Stock markets</button>
-      <button class="nav-link" data-page="crypto"><span>₿</span> Cryptocurrency</button>
-      <button class="nav-link" data-page="commodities"><span>◆</span> Commodities</button>
-      <button class="nav-link" data-page="currencies"><span>⇄</span> Currencies</button>
-      <button class="nav-link" data-page="analytics"><span>⌁</span> Analytics</button>
-      <button class="nav-link" data-page="news"><span>▧</span> Financial news</button>
-    </nav>
+      <div class="sidebar-label">MAIN MENU</div>
 
-    <div class="sidebar-bottom">
-      <div class="live-indicator"><i></i> DATA CONNECTION</div>
-      <div class="side-version">GLOBAL FINANCIAL INTELLIGENCE<br>TERMINAL V 1.0</div>
-    </div>
-  </aside>
+      <nav class="side-nav">
+        <button class="nav-item active" data-page="global">
+          <span class="nav-icon">⌂</span><span>Главная</span>
+        </button>
+        <button class="nav-item" data-page="countries">
+          <span class="nav-icon">◎</span><span>Страны</span>
+        </button>
+        <button class="nav-item" data-page="economy">
+          <span class="nav-icon">▤</span><span>Экономика</span>
+        </button>
+        <button class="nav-item" data-page="stocks">
+          <span class="nav-icon">⌁</span><span>Фондовые рынки</span>
+        </button>
+        <button class="nav-item" data-page="crypto">
+          <span class="nav-icon">₿</span><span>Криптовалюты</span>
+        </button>
+        <button class="nav-item" data-page="commodities">
+          <span class="nav-icon">◈</span><span>Сырьевые товары</span>
+        </button>
+        <button class="nav-item" data-page="currencies">
+          <span class="nav-icon">⇄</span><span>Валюты</span>
+        </button>
+        <button class="nav-item" data-page="analytics">
+          <span class="nav-icon">▥</span><span>Аналитика</span>
+        </button>
+        <button class="nav-item" data-page="news">
+          <span class="nav-icon">▣</span><span>Новости</span>
+        </button>
+      </nav>
 
-  <main class="main-area">
-    <header class="topbar">
-      <div class="mobile-brand">THE MONETARY ARCHIVE</div>
-      <div class="breadcrumb"><span>TERMINAL</span><b>/</b><strong id="page-title">GLOBAL OVERVIEW</strong></div>
-      <div class="topbar-right">
-        <div class="quote-mini"><small>BITCOIN</small><strong id="top-btc">Loading</strong><em id="top-btc-change">—</em></div>
-        <div class="quote-mini"><small>ETHEREUM</small><strong id="top-eth">Loading</strong><em id="top-eth-change">—</em></div>
-        <div class="quote-mini"><small>GOLD</small><strong id="top-gold">—</strong><em>Feed unavailable</em></div>
-        <div class="clock" id="clock">--:--:--</div>
+      <div class="sidebar-bottom">
+        <div class="sidebar-status">
+          <span class="status-dot"></span>
+          <span>СИСТЕМА АКТИВНА</span>
+        </div>
+        <div class="sidebar-footer">GLOBAL FINANCIAL INTELLIGENCE</div>
       </div>
-    </header>
+    </aside>
 
-    <div class="ticker">
-      <span class="ticker-label">MARKET WATCH</span>
-      <div class="ticker-window"><div id="ticker-track">Loading market information…</div></div>
-    </div>
+    <!-- MAIN -->
+    <main class="main-area">
 
-    <section class="page active" id="page-global">
-      <div class="page-heading">
-        <div><div class="eyebrow">GLOBAL FINANCIAL INTELLIGENCE</div><h1>World at a glance<span>.</span></h1><p>Global economic indicators, markets and financial data.</p></div>
-        <div class="heading-meta"><span class="live-dot"></span> LIVE TERMINAL <small id="last-updated">Updating data…</small></div>
-      </div>
+      <!-- TOP HEADER -->
+      <header class="topbar">
+        <div class="mobile-brand">THE MONETARY ARCHIVE</div>
 
-      <div class="hero-grid">
-        <article class="panel globe-panel">
-          <div class="panel-heading"><div><span class="eyebrow">01 / GEOGRAPHY</span><h2>Global activity</h2></div><span class="panel-tag">INTERACTIVE GLOBE</span></div>
-          <div id="hero-globe" class="globe-view"></div>
-          <div class="globe-footer"><span><i class="legend-dot"></i> COUNTRY DATA</span><span id="globe-status">Loading world map…</span></div>
-        </article>
-
-        <article class="panel economy-panel">
-          <div class="panel-heading"><div><span class="eyebrow">02 / MACROECONOMICS</span><h2>World economy</h2></div><span class="panel-tag">WORLD BANK</span></div>
-          <div class="metric-feature"><span>GLOBAL GDP</span><strong id="world-gdp">Loading…</strong><small id="world-gdp-year">World total</small></div>
-          <div class="metric-grid">
-            <div class="metric"><span>POPULATION</span><strong id="world-population">Loading…</strong></div>
-            <div class="metric"><span>GDP GROWTH</span><strong id="world-growth">Loading…</strong></div>
-            <div class="metric"><span>INFLATION</span><strong id="world-inflation">Loading…</strong></div>
-            <div class="metric"><span>TRADE / GDP</span><strong id="world-trade">Loading…</strong></div>
+        <div class="top-market-strip">
+          <div class="top-quote">
+            <span>BTC / USD</span>
+            <strong id="top-btc">—</strong>
+            <small id="top-btc-change">Загрузка</small>
           </div>
-          <div class="source-line" id="world-source">Source: World Bank · Data availability varies by indicator</div>
-        </article>
-      </div>
-
-      <article class="panel chart-panel">
-        <div class="panel-heading chart-heading">
-          <div><span class="eyebrow">03 / MARKET PERFORMANCE</span><h2>Asset performance</h2></div>
-          <div class="chart-controls" id="chart-tabs">
-            <button class="asset-tab active" data-asset="BTC">BTC</button>
-            <button class="asset-tab" data-asset="ETH">ETH</button>
-            <button class="asset-tab" data-asset="SP500">S&P 500</button>
-            <button class="asset-tab" data-asset="GOLD">GOLD</button>
-            <button class="asset-tab" data-asset="OIL">OIL</button>
-            <button class="asset-tab" data-asset="FOREX">EUR/USD</button>
+          <div class="top-quote">
+            <span>ETH / USD</span>
+            <strong id="top-eth">—</strong>
+            <small id="top-eth-change">Загрузка</small>
+          </div>
+          <div class="top-quote">
+            <span>S&P 500</span>
+            <strong id="top-sp">—</strong>
+            <small id="top-sp-change">—</small>
+          </div>
+          <div class="top-quote">
+            <span>GOLD</span>
+            <strong id="top-gold">—</strong>
+            <small id="top-gold-change">—</small>
+          </div>
+          <div class="top-quote">
+            <span>OIL</span>
+            <strong id="top-oil">—</strong>
+            <small id="top-oil-change">—</small>
           </div>
         </div>
-        <div class="chart-summary"><strong id="chart-price">Loading…</strong><span id="chart-change">Historical data</span><span class="chart-source" id="chart-source">Data source loading</span></div>
-        <div class="period-controls" id="chart-periods">
-          <button data-period="1">1D</button><button data-period="7">1W</button><button class="active" data-period="30">1M</button><button data-period="90">3M</button><button data-period="365">1Y</button>
+
+        <div class="topbar-right">
+          <div class="live-clock" id="clock">--:--:--</div>
+          <div class="live-date" id="current-date">—</div>
+          <button class="icon-button" id="refresh-button" title="Обновить данные">↻</button>
         </div>
-        <div class="chart-wrap"><canvas id="market-chart"></canvas><div class="chart-message" id="chart-empty">Loading chart data…</div></div>
-        <div class="chart-dates"><span id="chart-start">—</span><span id="chart-end">—</span></div>
-      </article>
+      </header>
 
-      <div class="section-title"><span>04 / MARKET INDICATORS</span><small>EXTERNAL MARKET FEEDS</small></div>
-      <div class="index-grid">
-        <article class="index-card"><span>S&P 500</span><strong id="index-sp">—</strong><small id="index-sp-change">Feed required</small></article>
-        <article class="index-card"><span>NASDAQ</span><strong id="index-nasdaq">—</strong><small id="index-nasdaq-change">Feed required</small></article>
-        <article class="index-card"><span>DOW JONES</span><strong id="index-dow">—</strong><small id="index-dow-change">Feed required</small></article>
-        <article class="index-card"><span>DAX</span><strong id="index-dax">—</strong><small id="index-dax-change">Feed required</small></article>
-        <article class="index-card"><span>FTSE 100</span><strong id="index-ftse">—</strong><small id="index-ftse-change">Feed required</small></article>
-        <article class="index-card"><span>CAC 40</span><strong id="index-cac">—</strong><small id="index-cac-change">Feed required</small></article>
-      </div>
-
-      <div class="lower-grid">
-        <article class="panel"><div class="panel-heading"><div><span class="eyebrow">05 / REGIONS</span><h2>Regional economy</h2></div></div><div id="region-list" class="data-list"><div class="loading-row">Loading regional indicators…</div></div></article>
-        <article class="panel"><div class="panel-heading"><div><span class="eyebrow">06 / RANKING</span><h2>Largest economies</h2></div></div><div id="top-countries" class="data-list"><div class="loading-row">Loading country ranking…</div></div></article>
-      </div>
-
-      <div class="lower-grid">
-        <article class="panel"><div class="panel-heading"><div><span class="eyebrow">07 / INTELLIGENCE</span><h2>Latest financial news</h2></div><button class="text-button" data-page="news">ALL NEWS ↗</button></div><div id="news-list" class="news-list"><div class="loading-row">Loading news…</div></div></article>
-        <article class="panel"><div class="panel-heading"><div><span class="eyebrow">08 / FOREIGN EXCHANGE</span><h2>Currency overview</h2></div><button class="text-button" data-page="currencies">OPEN FX ↗</button></div><div id="currency-list" class="data-list"><div class="loading-row">Loading currency rates…</div></div></article>
-      </div>
-    </section>
-
-    <section class="page" id="page-countries">
-      <div class="page-heading"><div><div class="eyebrow">COUNTRY INTELLIGENCE</div><h1>Country profiles<span>.</span></h1><p>Economic indicators and country-level data.</p></div></div>
-      <div class="country-layout">
-        <article class="panel country-globe-panel"><div class="panel-heading"><div><span class="eyebrow">GEOGRAPHY</span><h2>Country atlas</h2></div></div><div id="atlas-globe" class="globe-view"></div></article>
-        <article class="panel country-detail"><div class="panel-heading"><div><span class="eyebrow">COUNTRY PROFILE</span><h2>Selected country</h2></div></div>
-          <label class="field-label" for="country-select">SELECT COUNTRY</label>
-          <select id="country-select"><option value="USA">United States</option></select>
-          <h2 class="country-name" id="country-name">United States</h2>
-          <div id="country-stats" class="country-stats"><div class="loading-row">Loading country indicators…</div></div>
-          <div class="source-line" id="country-source">Source: World Bank</div>
-        </article>
-      </div>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">COUNTRY DIRECTORY</span><h2>World country list</h2></div><input id="country-search" class="search-input" placeholder="Search countries…"></div><div class="table-scroll"><table><thead><tr><th>COUNTRY</th><th>REGION</th><th>INCOME GROUP</th><th>CAPITAL</th><th></th></tr></thead><tbody id="countries-table"><tr><td colspan="5">Loading countries…</td></tr></tbody></table></div></article>
-    </section>
-
-    <section class="page" id="page-economy">
-      <div class="page-heading"><div><div class="eyebrow">MACROECONOMIC RESEARCH</div><h1>World economy<span>.</span></h1><p>Indicators from the World Bank database.</p></div></div>
-      <div class="metric-grid large-metrics" id="economy-regions"></div>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">COUNTRY COMPARISON</span><h2>Economic indicators</h2></div></div><div class="table-scroll"><table><thead><tr><th>COUNTRY</th><th>GDP</th><th>GDP / CAPITA</th><th>GROWTH</th><th>INFLATION</th><th>POPULATION</th></tr></thead><tbody id="economy-table"><tr><td colspan="6">Loading economic data…</td></tr></tbody></table></div></article>
-    </section>
-
-    <section class="page" id="page-stocks">
-      <div class="page-heading"><div><div class="eyebrow">GLOBAL EQUITY MARKETS</div><h1>Stock markets<span>.</span></h1><p>Major global stock indices. Live quotes require a market-data provider.</p></div></div>
-      <div class="index-grid" id="exchange-directory"></div>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">INDEX DIRECTORY</span><h2>Global benchmarks</h2></div></div><div class="table-scroll"><table><thead><tr><th>INDEX</th><th>MARKET</th><th>SYMBOL</th><th>QUOTE STATUS</th></tr></thead><tbody id="indices-table"></tbody></table></div></article>
-    </section>
-
-    <section class="page" id="page-crypto">
-      <div class="page-heading"><div><div class="eyebrow">DIGITAL ASSET MARKETS</div><h1>Cryptocurrency<span>.</span></h1><p>Digital asset prices and 24-hour market statistics.</p></div></div>
-      <div class="index-grid" id="crypto-grid"></div>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">DIGITAL ASSET DIRECTORY</span><h2>Market data</h2></div></div><div class="table-scroll"><table><thead><tr><th>ASSET</th><th>PRICE</th><th>24H CHANGE</th><th>24H HIGH</th><th>24H LOW</th><th>VOLUME</th></tr></thead><tbody id="crypto-table"></tbody></table></div></article>
-    </section>
-
-    <section class="page" id="page-commodities">
-      <div class="page-heading"><div><div class="eyebrow">GLOBAL COMMODITY MARKETS</div><h1>Commodities<span>.</span></h1><p>Precious metals and energy market reference data.</p></div></div>
-      <div class="index-grid" id="commodity-grid"></div>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">COMMODITY DIRECTORY</span><h2>Market coverage</h2></div></div><div class="table-scroll"><table><thead><tr><th>ASSET</th><th>REFERENCE</th><th>QUOTE</th><th>STATUS</th></tr></thead><tbody id="commodity-table"></tbody></table></div></article>
-    </section>
-
-    <section class="page" id="page-currencies">
-      <div class="page-heading"><div><div class="eyebrow">FOREIGN EXCHANGE</div><h1>Currency markets<span>.</span></h1><p>Reference exchange rates and currency conversion.</p></div></div>
-      <article class="panel converter">
-        <div class="panel-heading"><div><span class="eyebrow">FX CALCULATOR</span><h2>Currency converter</h2></div><span class="panel-tag">FRANKFURTER DATA</span></div>
-        <div class="converter-fields">
-          <div><label class="field-label">AMOUNT</label><input id="convert-amount" type="number" value="100" min="0"></div>
-          <div><label class="field-label">FROM</label><select id="convert-from"></select></div>
-          <button id="swap-currencies" class="swap-button" title="Swap currencies">⇄</button>
-          <div><label class="field-label">TO</label><select id="convert-to"></select></div>
-          <button id="convert-button" class="gold-button">CONVERT</button>
+      <!-- TICKER -->
+      <div class="ticker-bar">
+        <span class="ticker-label">MARKET INTELLIGENCE</span>
+        <div class="ticker-window">
+          <div class="ticker-track" id="ticker-track">
+            <span>Загрузка глобальных рыночных данных...</span>
+          </div>
         </div>
-        <div id="convert-result" class="convert-result">Enter an amount and select currencies.</div>
-        <div class="source-line" id="fx-source">Reference rates are not necessarily live trading prices.</div>
-      </article>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">REFERENCE RATES</span><h2>Major currencies vs USD</h2></div></div><div class="table-scroll"><table><thead><tr><th>CURRENCY</th><th>RATE</th><th>BASE</th><th>DATE</th></tr></thead><tbody id="fx-table"></tbody></table></div></article>
-    </section>
+      </div>
 
-    <section class="page" id="page-analytics">
-      <div class="page-heading"><div><div class="eyebrow">ECONOMIC RESEARCH</div><h1>Analytics<span>.</span></h1><p>Selected macroeconomic data and comparative indicators.</p></div></div>
-      <div id="analytics-grid" class="analytics-grid"></div>
-      <article class="panel"><div class="panel-heading"><div><span class="eyebrow">DATA NOTES</span><h2>Understanding the indicators</h2></div></div><div class="notes-list"><p><b>GDP:</b> Gross domestic product, current US dollars unless stated otherwise.</p><p><b>GDP growth:</b> Annual percentage growth of GDP at market prices.</p><p><b>Inflation:</b> Annual consumer price inflation.</p><p><b>Population:</b> Total resident population estimate.</p><p><b>Data frequency:</b> Many macroeconomic indicators are annual and are not real-time market quotes.</p></div></article>
-    </section>
+      <!-- PAGES -->
+      <section class="page active" id="page-global">
 
-    <section class="page" id="page-news">
-      <div class="page-heading"><div><div class="eyebrow">FINANCIAL INTELLIGENCE</div><h1>Latest news<span>.</span></h1><p>Recent global economic and financial headlines.</p></div><button id="refresh-news" class="gold-button">REFRESH NEWS</button></div>
-      <article class="panel"><div id="full-news-list" class="full-news-list"><div class="loading-row">Loading financial news…</div></div></article>
-    </section>
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">GLOBAL FINANCIAL OVERVIEW</div>
+            <h1>Мировая экономика</h1>
+            <p>Глобальные рынки, экономические показатели и движение капитала</p>
+          </div>
+          <div class="market-date">
+            <span class="status-dot"></span>
+            <span>LIVE MARKET OVERVIEW</span>
+          </div>
+        </div>
 
-    <footer class="footer"><span>THE MONETARY ARCHIVE</span><span>GLOBAL FINANCIAL INTELLIGENCE TERMINAL</span><span id="footer-time">—</span></footer>
-  </main>
-</div>
+        <!-- HERO GRID -->
+        <div class="hero-grid">
 
-<div id="toast" class="toast"></div>
+          <!-- GLOBE -->
+          <section class="panel globe-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">WORLD ATLAS</span>
+                <h2>Глобальная карта</h2>
+              </div>
+              <span class="panel-tag">3D INTERACTIVE</span>
+            </div>
 
-<script src="data.js"></script>
-<script src="globe.js"></script>
-<script src="script.js"></script>
+            <div id="hero-globe" class="globe-container"></div>
+
+            <div class="globe-bottom">
+              <div>
+                <span class="legend-dot gold"></span>
+                <span>Выберите страну на глобусе</span>
+              </div>
+              <span id="globe-status">Загрузка карты...</span>
+            </div>
+          </section>
+
+          <!-- WORLD ECONOMY -->
+          <section class="panel economy-overview">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">MACROECONOMIC DATA</span>
+                <h2>World Economy</h2>
+              </div>
+              <span class="panel-tag">GLOBAL</span>
+            </div>
+
+            <div class="economy-main-stat">
+              <span>Мировой ВВП</span>
+              <strong id="world-gdp">Загрузка...</strong>
+              <small>Текущая доступная оценка</small>
+            </div>
+
+            <div class="economy-stat-grid">
+              <div class="economy-stat">
+                <span>Население мира</span>
+                <strong id="world-population">—</strong>
+              </div>
+              <div class="economy-stat">
+                <span>Мировая торговля</span>
+                <strong id="world-trade">—</strong>
+              </div>
+              <div class="economy-stat">
+                <span>Инфляция</span>
+                <strong id="world-inflation">—</strong>
+              </div>
+              <div class="economy-stat">
+                <span>Рост ВВП</span>
+                <strong id="world-growth">—</strong>
+              </div>
+            </div>
+
+            <div class="mini-map-wrap">
+              <div class="mini-map-title">GLOBAL ECONOMIC ACTIVITY</div>
+              <div id="mini-map" class="mini-map">
+                <span>WORLD</span>
+              </div>
+            </div>
+
+            <div class="source-note" id="world-source">Источник данных появится после загрузки</div>
+          </section>
+
+          <!-- MAIN CHART -->
+          <section class="panel chart-panel">
+            <div class="panel-heading">
+              <div>
+                <span class="eyebrow">MARKET PERFORMANCE</span>
+                <h2>Рыночная динамика</h2>
+              </div>
+              <span class="panel-tag">CANDLESTICK</span>
+            </div>
+
+            <div class="chart-assets" id="chart-tabs">
+              <button class="asset-tab active" data-asset="BTC">BTC</button>
+              <button class="asset-tab" data-asset="ETH">ETH</button>
+              <button class="asset-tab" data-asset="SP500">S&P 500</button>
+              <button class="asset-tab" data-asset="GOLD">GOLD</button>
+              <button class="asset-tab" data-asset="OIL">OIL</button>
+              <button class="asset-tab" data-asset="FOREX">EUR/USD</button>
+            </div>
+
+            <div class="chart-summary">
+              <div>
+                <strong id="chart-price">—</strong>
+                <span id="chart-change">Загрузка данных</span>
+              </div>
+              <span id="chart-icon" class="chart-symbol">BTC / USD</span>
+            </div>
+
+            <div class="chart-periods" id="chart-periods">
+              <button data-period="1">1Д</button>
+              <button class="active" data-period="7">1Н</button>
+              <button data-period="30">1М</button>
+              <button data-period="90">3М</button>
+              <button data-period="365">1Г</button>
+              <button data-period="max">ВСЁ</button>
+            </div>
+
+            <div class="chart-legend">
+              <span><i class="candle-up"></i> Рост</span>
+              <span><i class="candle-down"></i> Снижение</span>
+            </div>
+
+            <div id="market-chart" class="market-chart"></div>
+            <div id="chart-empty" class="chart-empty">Загрузка биржевых данных...</div>
+
+            <div class="chart-footer">
+              <span id="chart-start">—</span>
+              <span id="chart-source">Источник: —</span>
+              <span id="chart-end">—</span>
+            </div>
+          </section>
+        </div>
+
+        <!-- MARKET INDEX CARDS -->
+        <section class="market-section">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow">WORLD EXCHANGES</span>
+              <h2>Мировые биржевые индексы</h2>
+            </div>
+            <span class="section-caption">Рыночные показатели</span>
+          </div>
+
+          <div class="index-grid">
+            <article class="index-card" data-index="sp">
+              <span>S&P 500</span>
+              <strong id="index-sp">—</strong>
+              <small id="index-sp-change">—</small>
+              <button class="details-toggle" data-expand="sp">Статистика <span>⌄</span></button>
+              <div class="index-details" id="details-sp" hidden>
+                <div><span>Последнее значение</span><b id="detail-sp-price">—</b></div>
+                <div><span>Изменение</span><b id="detail-sp-change">—</b></div>
+                <div><span>Источник</span><b id="detail-sp-source">—</b></div>
+              </div>
+            </article>
+
+            <article class="index-card" data-index="nasdaq">
+              <span>NASDAQ</span>
+              <strong id="index-nasdaq">—</strong>
+              <small id="index-nasdaq-change">—</small>
+              <button class="details-toggle" data-expand="nasdaq">Статистика <span>⌄</span></button>
+              <div class="index-details" id="details-nasdaq" hidden>
+                <div><span>Последнее значение</span><b id="detail-nasdaq-price">—</b></div>
+                <div><span>Изменение</span><b id="detail-nasdaq-change">—</b></div>
+                <div><span>Источник</span><b id="detail-nasdaq-source">—</b></div>
+              </div>
+            </article>
+
+            <article class="index-card" data-index="dow">
+              <span>DOW JONES</span>
+              <strong id="index-dow">—</strong>
+              <small id="index-dow-change">—</small>
+              <button class="details-toggle" data-expand="dow">Статистика <span>⌄</span></button>
+              <div class="index-details" id="details-dow" hidden>
+                <div><span>Последнее значение</span><b id="detail-dow-price">—</b></div>
+                <div><span>Изменение</span><b id="detail-dow-change">—</b></div>
+                <div><span>Источник</span><b id="detail-dow-source">—</b></div>
+              </div>
+            </article>
+
+            <article class="index-card" data-index="dax">
+              <span>DAX</span>
+              <strong id="index-dax">—</strong>
+              <small id="index-dax-change">—</small>
+              <button class="details-toggle" data-expand="dax">Статистика <span>⌄</span></button>
+              <div class="index-details" id="details-dax" hidden>
+                <div><span>Последнее значение</span><b id="detail-dax-price">—</b></div>
+                <div><span>Изменение</span><b id="detail-dax-change">—</b></div>
+                <div><span>Источник</span><b id="detail-dax-source">—</b></div>
+              </div>
+            </article>
+
+            <article class="index-card" data-index="ftse">
+              <span>FTSE 100</span>
+              <strong id="index-ftse">—</strong>
+              <small id="index-ftse-change">—</small>
+              <button class="details-toggle" data-expand="ftse">Статистика <span>⌄</span></button>
+              <div class="index-details" id="details-ftse" hidden>
+                <div><span>Последнее значение</span><b id="detail-ftse-price">—</b></div>
+                <div><span>Изменение</span><b id="detail-ftse-change">—</b></div>
+                <div><span>Источник</span><b id="detail-ftse-source">—</b></div>
+              </div>
+            </article>
+
+            <article class="index-card" data-index="cac">
+              <span>CAC 40</span>
+              <strong id="index-cac">—</strong>
+              <small id="index-cac-change">—</small>
+              <button class="details-toggle" data-expand="cac">Статистика <span>⌄</span></button>
+              <div class="index-details" id="details-cac" hidden>
+                <div><span>Последнее значение</span><b id="detail-cac-price">—</b></div>
+                <div><span>Изменение</span><b id="detail-cac-change">—</b></div>
+                <div><span>Источник</span><b id="detail-cac-source">—</b></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- LOWER GRID -->
+        <div class="lower-grid">
+          <section class="panel lower-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">REGIONAL OVERVIEW</span><h2>Экономика регионов</h2></div>
+            </div>
+            <div id="region-list" class="data-list">
+              <div class="loading-row">Загрузка региональной статистики...</div>
+            </div>
+          </section>
+
+          <section class="panel lower-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">COUNTRY RANKING</span><h2>Страны по ВВП</h2></div>
+            </div>
+            <div id="top-countries" class="data-list">
+              <div class="loading-row">Загрузка рейтинга...</div>
+            </div>
+          </section>
+
+          <section class="panel lower-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">LATEST UPDATES</span><h2>Последние новости</h2></div>
+            </div>
+            <div id="news-list" class="news-list">
+              <div class="loading-row">Загрузка новостей...</div>
+            </div>
+          </section>
+
+          <section class="panel lower-panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">FOREIGN EXCHANGE</span><h2>Валюты</h2></div>
+            </div>
+            <div id="currency-list" class="data-list">
+              <div class="loading-row">Загрузка валют...</div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- COUNTRIES PAGE -->
+      <section class="page" id="page-countries">
+        <div class="page-heading">
+          <div><div class="eyebrow">WORLD ATLAS</div><h1>Страны мира</h1><p>Экономические показатели отдельных государств</p></div>
+        </div>
+        <div class="country-layout">
+          <section class="panel country-globe-panel">
+            <div class="panel-heading"><div><span class="eyebrow">INTERACTIVE ATLAS</span><h2>Выберите государство</h2></div></div>
+            <div id="atlas-globe" class="globe-container atlas-globe"></div>
+          </section>
+          <section class="panel country-info-panel">
+            <div class="panel-heading"><div><span class="eyebrow">COUNTRY PROFILE</span><h2 id="country-name">United States</h2></div></div>
+            <select id="country-select" class="archive-select">
+              <option value="USA">United States</option>
+              <option value="CHN">China</option>
+              <option value="JPN">Japan</option>
+              <option value="DEU">Germany</option>
+              <option value="IND">India</option>
+              <option value="GBR">United Kingdom</option>
+              <option value="FRA">France</option>
+              <option value="POL">Poland</option>
+              <option value="BRA">Brazil</option>
+              <option value="CAN">Canada</option>
+              <option value="ITA">Italy</option>
+              <option value="KOR">South Korea</option>
+              <option value="AUS">Australia</option>
+              <option value="RUS">Russia</option>
+              <option value="MEX">Mexico</option>
+            </select>
+            <div id="country-stats" class="country-stats">
+              <div class="loading-row">Загрузка данных страны...</div>
+            </div>
+            <div class="source-note" id="country-source">Источник: World Bank</div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ECONOMY PAGE -->
+      <section class="page" id="page-economy">
+        <div class="page-heading"><div><div class="eyebrow">MACROECONOMICS</div><h1>Мировая экономика</h1><p>Макроэкономические данные и сравнение регионов</p></div></div>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">REGIONAL DATA</span><h2>Экономика регионов</h2></div></div>
+          <div id="economy-regions" class="region-cards"></div>
+        </section>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">COUNTRY DATABASE</span><h2>Сравнение стран</h2></div></div>
+          <div class="table-scroll">
+            <table class="archive-table">
+              <thead><tr><th>Страна</th><th>ВВП</th><th>Рост ВВП</th><th>Инфляция</th><th>Население</th></tr></thead>
+              <tbody id="economy-table"><tr><td colspan="5">Загрузка...</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- STOCKS PAGE -->
+      <section class="page" id="page-stocks">
+        <div class="page-heading"><div><div class="eyebrow">GLOBAL EQUITY MARKETS</div><h1>Фондовые рынки</h1><p>Биржевые индексы и динамика мировых площадок</p></div></div>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">MARKET CHART</span><h2>Биржевая статистика</h2></div><span class="panel-tag">CANDLESTICK</span></div>
+          <div class="chart-assets" id="stocks-tabs">
+            <button class="asset-tab active" data-stock="SP500">S&P 500</button>
+            <button class="asset-tab" data-stock="NASDAQ">NASDAQ</button>
+            <button class="asset-tab" data-stock="DOW">DOW JONES</button>
+            <button class="asset-tab" data-stock="DAX">DAX</button>
+            <button class="asset-tab" data-stock="FTSE">FTSE 100</button>
+            <button class="asset-tab" data-stock="CAC">CAC 40</button>
+          </div>
+          <div class="chart-periods" id="stocks-periods">
+            <button data-period="1">1Д</button><button class="active" data-period="7">1Н</button><button data-period="30">1М</button><button data-period="90">3М</button><button data-period="365">1Г</button>
+          </div>
+          <div class="chart-summary"><div><strong id="stocks-price">—</strong><span id="stocks-change">—</span></div></div>
+          <div id="stocks-chart" class="large-chart"></div>
+          <div id="stocks-chart-empty" class="chart-empty">Загрузка биржевых данных...</div>
+        </section>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">EXCHANGE DIRECTORY</span><h2>Мировые индексы</h2></div></div>
+          <div id="exchange-directory" class="data-list"></div>
+          <div class="table-scroll">
+            <table class="archive-table">
+              <thead><tr><th>Индекс</th><th>Значение</th><th>Изменение</th><th>Рынок</th></tr></thead>
+              <tbody id="indices-table"><tr><td colspan="4">Загрузка...</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- CRYPTO PAGE -->
+      <section class="page" id="page-crypto">
+        <div class="page-heading"><div><div class="eyebrow">DIGITAL ASSETS</div><h1>Криптовалюты</h1><p>Цифровые активы и рыночная капитализация</p></div></div>
+        <div id="crypto-grid" class="asset-grid"></div>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">CRYPTO MARKET</span><h2>Криптовалютная статистика</h2></div></div>
+          <div class="table-scroll"><table class="archive-table"><thead><tr><th>Актив</th><th>Цена</th><th>Изменение 24ч</th><th>Капитализация</th></tr></thead><tbody id="crypto-table"><tr><td colspan="4">Загрузка...</td></tr></tbody></table></div>
+        </section>
+      </section>
+
+      <!-- COMMODITIES PAGE -->
+      <section class="page" id="page-commodities">
+        <div class="page-heading"><div><div class="eyebrow">GLOBAL COMMODITIES</div><h1>Сырьевые товары</h1><p>Золото, нефть и другие мировые товары</p></div></div>
+        <div id="commodity-grid" class="asset-grid"></div>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">COMMODITY DATA</span><h2>Рынок сырья</h2></div></div>
+          <div class="table-scroll"><table class="archive-table"><thead><tr><th>Актив</th><th>Цена</th><th>Валюта</th><th>Источник</th></tr></thead><tbody id="commodity-table"><tr><td colspan="4">Загрузка...</td></tr></tbody></table></div>
+        </section>
+      </section>
+
+      <!-- CURRENCIES PAGE -->
+      <section class="page" id="page-currencies">
+        <div class="page-heading"><div><div class="eyebrow">FOREIGN EXCHANGE</div><h1>Валютный рынок</h1><p>Курсы валют и конвертация</p></div></div>
+        <section class="panel page-panel converter-panel">
+          <div class="panel-heading"><div><span class="eyebrow">CURRENCY CONVERTER</span><h2>Конвертер валют</h2></div></div>
+          <div class="converter-row">
+            <label>Сумма<input id="convert-amount" type="number" value="100" min="0"></label>
+            <label>Из валюты<select id="convert-from" class="archive-select"><option>EUR</option><option>USD</option><option>GBP</option><option>PLN</option><option>CHF</option><option>JPY</option></select></label>
+            <button id="swap-currencies" class="swap-button" title="Поменять валюты">⇄</button>
+            <label>В валюту<select id="convert-to" class="archive-select"><option>USD</option><option>EUR</option><option>GBP</option><option>PLN</option><option>CHF</option><option>JPY</option></select></label>
+            <button id="convert-button" class="gold-button">Рассчитать</button>
+          </div>
+          <div id="convert-result" class="convert-result">Введите сумму для конвертации</div>
+          <div class="source-note" id="fx-source">Курсы предоставляются Frankfurter API</div>
+        </section>
+        <section class="panel page-panel">
+          <div class="panel-heading"><div><span class="eyebrow">EXCHANGE RATES</span><h2>Основные валюты</h2></div></div>
+          <div class="table-scroll"><table class="archive-table"><thead><tr><th>Валюта</th><th>Курс к EUR</th></tr></thead><tbody id="fx-table"><tr><td colspan="2">Загрузка...</td></tr></tbody></table></div>
+        </section>
+      </section>
+
+      <!-- ANALYTICS PAGE -->
+      <section class="page" id="page-analytics">
+        <div class="page-heading"><div><div class="eyebrow">FINANCIAL INTELLIGENCE</div><h1>Аналитика</h1><p>Сводные показатели и сравнительная статистика</p></div></div>
+        <div id="analytics-grid" class="analytics-grid"></div>
+      </section>
+
+      <!-- NEWS PAGE -->
+      <section class="page" id="page-news">
+        <div class="page-heading"><div><div class="eyebrow">GLOBAL NEWSWIRE</div><h1>Финансовые новости</h1><p>Последние новости мировой экономики и рынков</p></div></div>
+        <section class="panel page-panel">
+          <div id="full-news-list" class="full-news-list"><div class="loading-row">Загрузка новостей...</div></div>
+        </section>
+      </section>
+
+      <footer class="main-footer">
+        <span>THE MONETARY ARCHIVE</span>
+        <span>GLOBAL FINANCIAL INTELLIGENCE</span>
+        <span id="last-updated">Данные ещё не обновлялись</span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="data.js"></script>
+  <script src="globe.js"></script>
+  <script src="script.js"></script>
 </body>
 </html>
