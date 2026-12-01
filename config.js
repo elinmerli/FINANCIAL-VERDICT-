@@ -2,18 +2,33 @@
 "use strict";
 
 window.MA_CONFIG = {
-  refreshInterval: 15000,
+  refreshCrypto: 15000,
+  refreshOther: 120000,
+
+  // После публикации Cloudflare Worker вставь сюда его адрес.
+  // Например: https://monetary-data.ТВОЙ-АККАУНТ.workers.dev
+  dataProxy: "https://YOUR-WORKER.workers.dev",
+
+  binanceBase: "https://data-api.binance.vision/api/v3",
 
   defaultCategory: "crypto",
   defaultSymbol: "BTCUSDT",
   defaultInterval: "1d",
 
-  binanceBase: "https://data-api.binance.vision/api/v3",
+  intervals: {
+    "1m": "1min",
+    "5m": "5min",
+    "15m": "15min",
+    "1h": "1h",
+    "4h": "4h",
+    "1d": "1day",
+    "1w": "1week"
+  },
 
   categories: {
     crypto: {
       label: "CRYPTOCURRENCY",
-      source: "Binance Public API",
+      source: "Binance",
       instruments: [
         { symbol: "BTCUSDT", name: "Bitcoin", short: "BTC", tv: "BINANCE:BTCUSDT" },
         { symbol: "ETHUSDT", name: "Ethereum", short: "ETH", tv: "BINANCE:ETHUSDT" },
@@ -25,25 +40,23 @@ window.MA_CONFIG = {
         { symbol: "AVAXUSDT", name: "Avalanche", short: "AVAX", tv: "BINANCE:AVAXUSDT" },
         { symbol: "LINKUSDT", name: "Chainlink", short: "LINK", tv: "BINANCE:LINKUSDT" },
         { symbol: "DOTUSDT", name: "Polkadot", short: "DOT", tv: "BINANCE:DOTUSDT" },
-        { symbol: "LTCUSDT", name: "Litecoin", short: "LTC", tv: "BINANCE:LTCUSDT" },
-        { symbol: "TRXUSDT", name: "TRON", short: "TRX", tv: "BINANCE:TRXUSDT" }
+        { symbol: "LTCUSDT", name: "Litecoin", short: "LTC", tv: "BINANCE:LTCUSDT" }
       ]
     },
 
     stocks: {
       label: "EQUITIES",
-      source: "TradingView",
+      source: "Twelve Data",
       instruments: [
-        { symbol: "AAPL", name: "Apple Inc.", short: "AAPL", tv: "NASDAQ:AAPL" },
-        { symbol: "MSFT", name: "Microsoft", short: "MSFT", tv: "NASDAQ:MSFT" },
-        { symbol: "NVDA", name: "NVIDIA", short: "NVDA", tv: "NASDAQ:NVDA" },
-        { symbol: "GOOGL", name: "Alphabet", short: "GOOGL", tv: "NASDAQ:GOOGL" },
-        { symbol: "AMZN", name: "Amazon", short: "AMZN", tv: "NASDAQ:AMZN" },
-        { symbol: "META", name: "Meta Platforms", short: "META", tv: "NASDAQ:META" },
-        { symbol: "TSLA", name: "Tesla", short: "TSLA", tv: "NASDAQ:TSLA" },
-        { symbol: "BRK.B", name: "Berkshire Hathaway", short: "BRK.B", tv: "NYSE:BRK.B" },
-        { symbol: "JPM", name: "JPMorgan Chase", short: "JPM", tv: "NYSE:JPM" },
-        { symbol: "V", name: "Visa", short: "V", tv: "NYSE:V" }
+        { symbol: "AAPL", td: "AAPL", name: "Apple Inc.", short: "AAPL", tv: "NASDAQ:AAPL" },
+        { symbol: "MSFT", td: "MSFT", name: "Microsoft", short: "MSFT", tv: "NASDAQ:MSFT" },
+        { symbol: "NVDA", td: "NVDA", name: "NVIDIA", short: "NVDA", tv: "NASDAQ:NVDA" },
+        { symbol: "GOOGL", td: "GOOGL", name: "Alphabet", short: "GOOGL", tv: "NASDAQ:GOOGL" },
+        { symbol: "AMZN", td: "AMZN", name: "Amazon", short: "AMZN", tv: "NASDAQ:AMZN" },
+        { symbol: "META", td: "META", name: "Meta Platforms", short: "META", tv: "NASDAQ:META" },
+        { symbol: "TSLA", td: "TSLA", name: "Tesla", short: "TSLA", tv: "NASDAQ:TSLA" },
+        { symbol: "JPM", td: "JPM", name: "JPMorgan Chase", short: "JPM", tv: "NYSE:JPM" },
+        { symbol: "V", td: "V", name: "Visa", short: "V", tv: "NYSE:V" }
       ]
     },
 
@@ -56,22 +69,20 @@ window.MA_CONFIG = {
         { symbol: "DJI", name: "Dow Jones", short: "DJI", tv: "DJ:DJI" },
         { symbol: "DAX", name: "DAX 40", short: "DAX", tv: "XETR:DAX" },
         { symbol: "FTSE", name: "FTSE 100", short: "FTSE", tv: "TVC:UKX" },
-        { symbol: "NIKKEI", name: "Nikkei 225", short: "NIKKEI", tv: "TVC:NI225" },
-        { symbol: "CAC", name: "CAC 40", short: "CAC", tv: "EURONEXT:PX1" }
+        { symbol: "NIKKEI", name: "Nikkei 225", short: "NIKKEI", tv: "TVC:NI225" }
       ]
     },
 
     forex: {
       label: "FOREIGN EXCHANGE",
-      source: "TradingView",
+      source: "Twelve Data",
       instruments: [
-        { symbol: "EURUSD", name: "Euro / US Dollar", short: "EUR/USD", tv: "FX:EURUSD" },
-        { symbol: "GBPUSD", name: "British Pound / US Dollar", short: "GBP/USD", tv: "FX:GBPUSD" },
-        { symbol: "USDJPY", name: "US Dollar / Japanese Yen", short: "USD/JPY", tv: "FX:USDJPY" },
-        { symbol: "USDCHF", name: "US Dollar / Swiss Franc", short: "USD/CHF", tv: "FX:USDCHF" },
-        { symbol: "AUDUSD", name: "Australian Dollar / US Dollar", short: "AUD/USD", tv: "FX:AUDUSD" },
-        { symbol: "USDCAD", name: "US Dollar / Canadian Dollar", short: "USD/CAD", tv: "FX:USDCAD" },
-        { symbol: "EURGBP", name: "Euro / British Pound", short: "EUR/GBP", tv: "FX:EURGBP" }
+        { symbol: "EURUSD", td: "EUR/USD", name: "Euro / US Dollar", short: "EUR/USD", tv: "FX:EURUSD" },
+        { symbol: "GBPUSD", td: "GBP/USD", name: "British Pound / US Dollar", short: "GBP/USD", tv: "FX:GBPUSD" },
+        { symbol: "USDJPY", td: "USD/JPY", name: "US Dollar / Japanese Yen", short: "USD/JPY", tv: "FX:USDJPY" },
+        { symbol: "USDCHF", td: "USD/CHF", name: "US Dollar / Swiss Franc", short: "USD/CHF", tv: "FX:USDCHF" },
+        { symbol: "AUDUSD", td: "AUD/USD", name: "Australian Dollar / US Dollar", short: "AUD/USD", tv: "FX:AUDUSD" },
+        { symbol: "USDCAD", td: "USD/CAD", name: "US Dollar / Canadian Dollar", short: "USD/CAD", tv: "FX:USDCAD" }
       ]
     },
 
