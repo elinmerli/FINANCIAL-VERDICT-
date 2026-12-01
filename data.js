@@ -2,259 +2,287 @@
 
 (() => {
   const WB = "https://api.worldbank.org/v2";
-  const FRANKFURTER = "https://api.frankfurter.dev/v1";
+  const FX = "https://api.frankfurter.dev/v2";
   const BINANCE = "https://api.binance.com/api/v3";
+  const GDELT = "https://api.gdeltproject.org/api/v2/doc/doc";
+
+  const cache = new Map();
 
   const INDICATORS = {
     gdp: "NY.GDP.MKTP.CD",
+    population: "SP.POP.TOTL",
     growth: "NY.GDP.MKTP.KD.ZG",
     inflation: "FP.CPI.TOTL.ZG",
-    population: "SP.POP.TOTL",
-    unemployment: "SL.UEM.TOTL.ZS",
     trade: "NE.TRD.GNFS.ZS",
-    gdpPerCapita: "NY.GDP.PCAP.CD"
+    gdpPerCapita: "NY.GDP.PCAP.CD",
+    unemployment: "SL.UEM.TOTL.ZS",
+    exports: "NE.EXP.GNFS.CD",
+    imports: "NE.IMP.GNFS.CD"
   };
 
-  const COUNTRY_CODES = {
-    "840": "USA", "156": "CHN", "276": "DEU", "616": "POL",
-    "826": "GBR", "250": "FRA", "392": "JPN", "356": "IND",
-    "076": "BRA", "124": "CAN", "380": "ITA", "724": "ESP",
-    "643": "RUS", "036": "AUS", "410": "KOR", "356": "IND",
-    "276": "DEU", "528": "NLD", "056": "BEL", "040": "AUT",
-    "756": "CHE", "752": "SWE", "578": "NOR", "208": "DNK",
-    "246": "FIN", "300": "GRC", "620": "PRT", "792": "TUR",
-    "484": "MEX", "032": "ARG", "152": "CHL", "170": "COL",
-    "604": "PER", "710": "ZAF", "566": "NGA", "818": "EGY",
-    "682": "SAU", "784": "ARE", "360": "IDN", "764": "THA",
-    "704": "VNM", "458": "MYS", "702": "SGP", "554": "NZL",
-    "050": "BGD", "586": "PAK", "050": "BGD", "360": "IDN"
-  };
+  const COUNTRY_CODES = [
+    "USA","CHN","JPN","DEU","IND","GBR","FRA","ITA","CAN","BRA",
+    "RUS","KOR","AUS","ESP","MEX","IDN","NLD","SAU","TUR","CHE",
+    "POL","SWE","NOR","BEL","ARG","ZAF","THA","VNM","PHL","MYS",
+    "SGP","EGY","NGA","PAK","BGD","IRN","ISR","ARE","QAT","KWT",
+    "CHL","COL","PER","NZL","IRL","PRT","GRC","AUT","DNK","FIN",
+    "CZE","ROU","HUN","UKR"
+  ];
 
-  const COUNTRY_NAMES = {
-    USA: "United States", CHN: "China", DEU: "Germany",
-    POL: "Poland", GBR: "United Kingdom", FRA: "France",
-    JPN: "Japan", IND: "India", BRA: "Brazil", CAN: "Canada",
-    ITA: "Italy", ESP: "Spain", RUS: "Russia", AUS: "Australia",
-    KOR: "South Korea", NLD: "Netherlands", BEL: "Belgium",
-    AUT: "Austria", CHE: "Switzerland", SWE: "Sweden",
-    NOR: "Norway", DNK: "Denmark", FIN: "Finland",
-    GRC: "Greece", PRT: "Portugal", TUR: "Türkiye",
-    MEX: "Mexico", ARG: "Argentina", CHL: "Chile",
-    ZAF: "South Africa", EGY: "Egypt", SAU: "Saudi Arabia",
-    ARE: "United Arab Emirates", IDN: "Indonesia",
-    THA: "Thailand", VNM: "Vietnam", SGP: "Singapore",
-    NZL: "New Zealand", PAK: "Pakistan", BGD: "Bangladesh"
-  };
+  const CURRENCIES = [
+    "USD","EUR","GBP","JPY","CHF","PLN","CAD","AUD","CNY","INR",
+    "KRW","SGD","SEK","NOK","DKK","NZD","BRL","MXN","ZAR","TRY",
+    "AED","SAR","THB","IDR"
+  ];
 
-  async function getJSON(url) {
-    const response = await fetch(url, {
-      headers: { Accept: "application/json" },
-      cache: "no-store"
-    });
-    if (!response.ok) throw new Error("HTTP " + response.status);
-    return response.json();
+  const CRYPTO_PAIRS = [
+    "BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT"
+  ];
+
+  async function get(url, ttl = 300000) {
+    const cached = cache.get(url);
+    if (cached && Date.now() - cached.time < ttl) return cached.value;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: "application/json" }
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const result = await response.json();
+      cache.set(url, { time: Date.now(), value: result });
+      return result;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
-  function latestValue(rows) {
-    if (!Array.isArray(rows)) return null;
-    const valid = rows.find(x => x && x.value !== null && x.value !== undefined);
-    return valid ? Number(valid.value) : null;
-  }
-
-  function formatMoney(value, digits = 2) {
-    if (!Number.isFinite(Number(value))) return "—";
+  const num = value => {
     const n = Number(value);
-    if (Math.abs(n) >= 1e12) return "$" + (n / 1e12).toFixed(digits) + "T";
-    if (Math.abs(n) >= 1e9) return "$" + (n / 1e9).toFixed(digits) + "B";
-    if (Math.abs(n) >= 1e6) return "$" + (n / 1e6).toFixed(digits) + "M";
-    return "$" + n.toLocaleString("en-US", { maximumFractionDigits: digits });
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const formatMoney = (value, digits = 2) => {
+    if (num(value) === null) return "Unavailable";
+    return new Intl.NumberFormat("en-US", {
+      maximumFractionDigits: digits
+    }).format(value);
+  };
+
+  function latest(rows) {
+    if (!Array.isArray(rows)) return null;
+    const valid = rows
+      .filter(x => x && x.value !== null && num(x.value) !== null)
+      .sort((a, b) => Number(b.date) - Number(a.date));
+    if (!valid.length) return null;
+    return { value: num(valid[0].value), year: valid[0].date };
   }
 
-  function formatNumber(value) {
-    if (!Number.isFinite(Number(value))) return "—";
-    return Number(value).toLocaleString("en-US", {
-      maximumFractionDigits: 1
-    });
+  async function indicator(country, code) {
+    const url = `${WB}/country/${country}/indicator/${code}?format=json&per_page=20`;
+    const data = await get(url, 3600000);
+    return latest(data && data[1]);
   }
 
-  function formatPercent(value) {
-    if (!Number.isFinite(Number(value))) return "—";
-    return Number(value).toFixed(2) + "%";
+  async function safeIndicator(country, code) {
+    try {
+      return await indicator(country, code);
+    } catch (error) {
+      console.warn("Indicator unavailable:", country, code, error);
+      return null;
+    }
   }
 
-  async function getIndicator(country, indicator) {
-    const url = `${WB}/country/${country}/indicator/${indicator}?format=json&per_page=10`;
-    const result = await getJSON(url);
-    return {
-      value: latestValue(result && result[1]),
-      year: result && result[1] && result[1].find(x => x.value !== null)?.date
-    };
-  }
-
-  async function getCountry(code) {
-    const indicators = Object.entries(INDICATORS);
-    const results = await Promise.allSettled(
-      indicators.map(([, id]) => getIndicator(code, id))
+  async function getWorldEconomy() {
+    const entries = await Promise.all(
+      Object.entries(INDICATORS).map(async ([key, code]) => [
+        key, await safeIndicator("WLD", code)
+      ])
     );
-
-    const data = {};
-    indicators.forEach(([key], i) => {
-      data[key] = results[i].status === "fulfilled"
-        ? results[i].value.value
-        : null;
-    });
-
-    const years = results
-      .filter(x => x.status === "fulfilled" && x.value.year)
-      .map(x => Number(x.value.year));
-
-    return {
-      code,
-      name: COUNTRY_NAMES[code] || code,
-      ...data,
-      year: years.length ? Math.max(...years) : null
-    };
+    return Object.fromEntries(entries);
   }
 
   async function getCountries() {
-    const url = `${WB}/country?format=json&per_page=400`;
-    const result = await getJSON(url);
-    const rows = result && result[1] ? result[1] : [];
+    const data = await get(`${WB}/country?format=json&per_page=400`, 86400000);
+    if (!Array.isArray(data?.[1])) throw new Error("Country directory unavailable");
 
-    return rows
-      .filter(c => c.region && c.region.value !== "Aggregates" && c.iso2Code)
+    return data[1]
+      .filter(c => c.iso2Code && c.region?.value !== "Aggregates" && c.region?.id !== "NA")
       .map(c => ({
         code: c.id,
         iso2: c.iso2Code,
         name: c.name,
-        numeric: c.id
+        capital: c.capitalCity || "Not reported",
+        region: c.region?.value || "Not reported",
+        income: c.incomeLevel?.value || "Not reported",
+        latitude: num(c.latitude),
+        longitude: num(c.longitude)
       }));
   }
 
+  async function getCountry(code) {
+    const c = String(code || "USA").toUpperCase();
+    const [countries, values] = await Promise.all([
+      getCountries(),
+      Promise.all(Object.entries(INDICATORS).map(async ([key, id]) => [
+        key, await safeIndicator(c, id)
+      ]))
+    ]);
+
+    const meta = countries.find(x => x.code === c);
+    return {
+      ...(meta || { code: c, name: c, capital: "Not reported", region: "Not reported", income: "Not reported" }),
+      ...Object.fromEntries(values)
+    };
+  }
+
   async function getAllCountryGDP() {
-    const url = `${WB}/country/all/indicator/${INDICATORS.gdp}?format=json&per_page=400`;
-    const result = await getJSON(url);
-    const rows = result && result[1] ? result[1] : [];
-    const latestByCountry = new Map();
+    const data = await get(
+      `${WB}/country/all/indicator/${INDICATORS.gdp}?format=json&per_page=400&mrnev=1`,
+      3600000
+    );
+    if (!Array.isArray(data?.[1])) throw new Error("GDP ranking unavailable");
 
-    rows.forEach(row => {
-      if (!row.country || !row.country.id || row.value === null) return;
-      if (!latestByCountry.has(row.country.id)) {
-        latestByCountry.set(row.country.id, {
-          code: row.country.id,
-          name: row.country.value,
-          gdp: Number(row.value),
-          year: Number(row.date)
-        });
-      }
-    });
-
-    return Array.from(latestByCountry.values())
+    return data[1]
+      .filter(x => x.countryiso3code && x.country?.value && num(x.value) !== null)
+      .map(x => ({
+        code: x.countryiso3code,
+        name: x.country.value,
+        gdp: num(x.value),
+        year: x.date
+      }))
       .sort((a, b) => b.gdp - a.gdp);
   }
 
-  async function getWorldIndicator(indicator) {
-    const url = `${WB}/country/WLD/indicator/${indicator}?format=json&per_page=15`;
-    const result = await getJSON(url);
-    const rows = result && result[1] ? result[1] : [];
-    const row = rows.find(x => x.value !== null);
-    return row ? { value: Number(row.value), year: Number(row.date) } : null;
+  async function getCountryTableData(codes = COUNTRY_CODES) {
+    const countries = await Promise.all(codes.map(code => getCountry(code)));
+    return countries;
   }
 
-  async function getWorldEconomy() {
-    const [gdp, population, trade, inflation, growth] = await Promise.allSettled([
-      getWorldIndicator(INDICATORS.gdp),
-      getWorldIndicator(INDICATORS.population),
-      getWorldIndicator(INDICATORS.trade),
-      getWorldIndicator(INDICATORS.inflation),
-      getWorldIndicator(INDICATORS.growth)
-    ]);
+  async function getRegionalStatistics() {
+    const codes = ["EAS","ECS","LCN","MEA","NAC","SAS","SSF"];
+    const names = [
+      "East Asia & Pacific","Europe & Central Asia",
+      "Latin America & Caribbean","Middle East & North Africa",
+      "North America","South Asia","Sub-Saharan Africa"
+    ];
 
-    const value = item => item.status === "fulfilled" && item.value
-      ? item.value.value : null;
-
-    return {
-      gdp: value(gdp),
-      population: value(population),
-      trade: value(trade),
-      inflation: value(inflation),
-      growth: value(growth)
-    };
-  }
-
-  async function getCryptoPrices() {
-    const url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true";
-    const data = await getJSON(url);
-    return {
-      BTC: {
-        price: data.bitcoin?.usd ?? null,
-        change: data.bitcoin?.usd_24h_change ?? null
-      },
-      ETH: {
-        price: data.ethereum?.usd ?? null,
-        change: data.ethereum?.usd_24h_change ?? null
-      }
-    };
-  }
-
-  async function getCryptoHistory(asset, days = 1) {
-    const id = asset === "ETH" ? "ethereum" : "bitcoin";
-    const url = `https://api.coingecko.com/api/v3/coins/${id}/market_chart?vs_currency=usd&days=${encodeURIComponent(days)}`;
-    const data = await getJSON(url);
-    return (data.prices || []).map(point => ({
-      time: Number(point[0]),
-      value: Number(point[1])
+    return Promise.all(codes.map(async (code, i) => {
+      const [gdp, population, growth, inflation] = await Promise.all([
+        safeIndicator(code, INDICATORS.gdp),
+        safeIndicator(code, INDICATORS.population),
+        safeIndicator(code, INDICATORS.growth),
+        safeIndicator(code, INDICATORS.inflation)
+      ]);
+      return { code, name: names[i], gdp, population, growth, inflation };
     }));
   }
 
-  async function getFX(base = "EUR") {
-    const url = `${FRANKFURTER}/latest?base=${encodeURIComponent(base)}`;
-    const data = await getJSON(url);
-    return data;
+  async function getCryptoMarkets() {
+    const data = await get(`${BINANCE}/ticker/24hr`, 60000);
+    const wanted = new Set(CRYPTO_PAIRS);
+    return data.filter(x => wanted.has(x.symbol)).map(x => ({
+      symbol: x.symbol.replace("USDT", ""),
+      price: num(x.lastPrice),
+      change: num(x.priceChangePercent),
+      high: num(x.highPrice),
+      low: num(x.lowPrice),
+      volume: num(x.quoteVolume),
+      source: "Binance"
+    }));
+  }
+
+  async function getCryptoHistory(symbol = "BTC", days = 30) {
+    const pair = `${String(symbol).toUpperCase()}USDT`;
+    const interval = days <= 1 ? "15m" : days <= 7 ? "1h" : days <= 90 ? "4h" : "1d";
+    const limit = days <= 1 ? 96 : days <= 7 ? 168 : days <= 90 ? 540 : 365;
+    const rows = await get(
+      `${BINANCE}/klines?symbol=${pair}&interval=${interval}&limit=${limit}`,
+      60000
+    );
+    return rows.map(x => ({ time: Number(x[0]), value: num(x[4]) }))
+      .filter(x => x.value !== null);
+  }
+
+  async function getCurrencies(base = "USD") {
+    const quotes = CURRENCIES.filter(x => x !== base).join(",");
+    const data = await get(`${FX}/rates?base=${base}&quotes=${quotes}`, 3600000);
+    const rates = {};
+    data.forEach(x => { rates[x.quote] = num(x.rate); });
+    return { base, rates, date: data[0]?.date || null };
   }
 
   async function convertCurrency(amount, from, to) {
-    const value = Number(amount);
-    if (!Number.isFinite(value) || value < 0) {
-      throw new Error("Enter a valid amount.");
-    }
-    if (from === to) return { result: value, rate: 1 };
+    const value = num(amount);
+    if (value === null || value < 0) throw new Error("Enter a valid amount");
+    if (from === to) return { result: value, rate: 1, date: null };
 
-    const data = await getJSON(
-      `${FRANKFURTER}/latest?amount=1&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+    const data = await get(`${FX}/rates?base=${from}&quotes=${to}`, 3600000);
+    const rate = num(data?.[0]?.rate);
+    if (rate === null) throw new Error("Exchange rate unavailable");
+    return { result: value * rate, rate, date: data[0].date };
+  }
+
+  async function getForexHistory() {
+    const end = new Date();
+    const start = new Date();
+    start.setDate(start.getDate() - 30);
+    const date = d => d.toISOString().slice(0, 10);
+    const rows = await get(
+      `${FX}/rates?from=${date(start)}&to=${date(end)}&base=EUR&quotes=USD`,
+      3600000
     );
-    const rate = data.rates && data.rates[to];
-    if (!Number.isFinite(rate)) throw new Error("Exchange rate unavailable.");
-    return { result: value * rate, rate };
+    return rows.map(x => ({ time: new Date(x.date).getTime(), value: num(x.rate) }))
+      .filter(x => x.value !== null);
   }
 
   async function getNews() {
-    const url = "https://api.gdeltproject.org/api/v2/doc/doc?query=(economy%20OR%20finance%20OR%20markets)%20sourcelang:english&mode=ArtList&format=json&sort=DateDesc&maxrecords=12";
-    const data = await getJSON(url);
-    return (data.articles || []).map(item => ({
-      title: item.title || "Economic news",
-      url: item.url || "#",
-      source: item.domain || "International press",
-      date: item.seendate || ""
+    const params = new URLSearchParams({
+      query: "economy OR financial markets OR central bank OR inflation OR GDP",
+      mode: "ArtList",
+      format: "json",
+      sort: "DateDesc",
+      maxrecords: "30",
+      timespan: "7d"
+    });
+    const data = await get(`${GDELT}?${params}`, 900000);
+    return (data.articles || []).filter(x => x.url).map(x => ({
+      title: x.title || "Financial news",
+      url: x.url,
+      domain: x.domain || "News source",
+      date: x.seendate || ""
     }));
   }
 
+  function getIndices() {
+    return [
+      ["S&P 500","United States","SPX"],
+      ["NASDAQ Composite","United States","IXIC"],
+      ["Dow Jones","United States","DJI"],
+      ["DAX","Germany","DAX"],
+      ["FTSE 100","United Kingdom","UKX"],
+      ["CAC 40","France","CAC"]
+    ].map(x => ({ name:x[0], market:x[1], symbol:x[2], status:"Live quote provider required" }));
+  }
+
+  function getCommodities() {
+    return [
+      { name:"Gold", symbol:"XAU/USD", status:"Live commodity feed required" },
+      { name:"Crude Oil WTI", symbol:"WTI/USD", status:"Live commodity feed required" },
+      { name:"Brent Crude", symbol:"BRENT/USD", status:"Live commodity feed required" },
+      { name:"Silver", symbol:"XAG/USD", status:"Live commodity feed required" }
+    ];
+  }
+
   window.ArchiveData = {
-    INDICATORS,
-    COUNTRY_CODES,
-    COUNTRY_NAMES,
-    getJSON,
-    formatMoney,
-    formatNumber,
-    formatPercent,
-    getCountry,
-    getCountries,
-    getAllCountryGDP,
-    getWorldEconomy,
-    getCryptoPrices,
-    getCryptoHistory,
-    getFX,
-    convertCurrency,
-    getNews
+    INDICATORS, COUNTRY_CODES, CURRENCIES, formatMoney,
+    getWorldEconomy, getCountries, getCountry, getAllCountryGDP,
+    getCountryTableData, getRegionalStatistics,
+    getCryptoMarkets, getCryptoHistory,
+    getCurrencies, convertCurrency, getForexHistory,
+    getNews, getIndices, getCommodities
   };
 })();
