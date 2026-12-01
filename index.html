@@ -3,314 +3,340 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090c10">
-  <title>The Monetary Archive — Trading Terminal</title>
+  <meta name="theme-color" content="#090a0b">
+  <meta name="description" content="The Monetary Archive — профессиональный терминал рыночной статистики и графиков.">
+  <title>The Monetary Archive — Market Terminal</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+
   <link rel="stylesheet" href="styles.css">
+
+  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://s3.tradingview.com/tv.js"></script>
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
 </head>
+
 <body>
-  <header class="topbar">
-    <a class="brand" href="#">
-      <span class="brand-symbol">M</span>
-      <span>THE MONETARY <b>ARCHIVE</b></span>
-    </a>
+  <div class="app-shell">
 
-    <div class="top-market">
-      <span class="market-dot"></span>
-      <span>MARKET TERMINAL</span>
-      <span class="top-divider"></span>
-      <span id="clock">--:--:-- UTC</span>
-    </div>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="The Monetary Archive">
+        <span class="brand-mark">M</span>
+        <span class="brand-name">
+          <strong>THE MONETARY ARCHIVE</strong>
+          <small>GLOBAL MARKET TERMINAL</small>
+        </span>
+      </a>
 
-    <div class="top-actions">
-      <span id="connection-status" class="connection-status">CONNECTING</span>
-      <button id="refresh-button" class="refresh-button" title="Обновить данные">↻</button>
-    </div>
-  </header>
-
-  <div class="ticker-bar">
-    <div class="ticker-label">MARKET WATCH</div>
-    <div class="ticker-items" id="ticker-items">
-      <span>BTC/USD <b>—</b></span>
-      <span>ETH/USD <b>—</b></span>
-      <span>BNB/USD <b>—</b></span>
-      <span>SOL/USD <b>—</b></span>
-      <span>EUR/USD <b>—</b></span>
-    </div>
-  </div>
-
-  <main class="terminal">
-    <aside class="watchlist">
-      <div class="watchlist-heading">
-        <div>
-          <span class="eyebrow">MARKET DIRECTORY</span>
-          <h2>Инструменты</h2>
-        </div>
-        <span class="count" id="instrument-count">20</span>
+      <div class="topbar-center">
+        <span class="market-status-dot"></span>
+        <span>MARKET MONITOR</span>
+        <span class="topbar-divider"></span>
+        <span id="market-clock">--:--:--</span>
       </div>
 
-      <input id="instrument-search" class="search" type="search" placeholder="Поиск инструмента…">
-
-      <div class="category-tabs">
-        <button class="category active" data-category="all">Все</button>
-        <button class="category" data-category="crypto">Crypto</button>
-        <button class="category" data-category="indices">Indices</button>
-        <button class="category" data-category="forex">Forex</button>
-        <button class="category" data-category="commodities">Commodities</button>
+      <div class="topbar-actions">
+        <span class="connection-label" id="connection-status">CONNECTING</span>
+        <button class="icon-button" id="refresh-button" title="Обновить данные" aria-label="Обновить данные">↻</button>
       </div>
+    </header>
 
-      <div class="watchlist-columns">
-        <span>ИНСТРУМЕНТ</span>
-        <span>ЦЕНА</span>
-        <span>24H</span>
-      </div>
-      <div id="instrument-list" class="instrument-list"></div>
+    <nav class="market-nav" aria-label="Рынки">
+      <button class="nav-item active" data-category="crypto">CRYPTO</button>
+      <button class="nav-item" data-category="stocks">EQUITIES</button>
+      <button class="nav-item" data-category="indices">INDICES</button>
+      <button class="nav-item" data-category="forex">FOREX</button>
+      <button class="nav-item" data-category="commodities">COMMODITIES</button>
+      <button class="nav-item" data-category="bonds">BONDS</button>
+    </nav>
 
-      <div class="watchlist-footer">
-        <span class="market-dot"></span>
-        <span>PUBLIC MARKET DATA</span>
-      </div>
-    </aside>
+    <main class="terminal">
 
-    <section class="workspace">
-      <section class="instrument-header">
-        <div class="instrument-identity">
-          <div class="instrument-icon" id="asset-icon">₿</div>
-          <div>
-            <div class="instrument-name">
-              <h1 id="asset-name">Bitcoin / US Dollar</h1>
-              <span class="symbol-tag" id="asset-symbol">BTCUSDT</span>
-            </div>
-            <div class="instrument-description" id="asset-description">
-              BINANCE SPOT · DIGITAL ASSET
-            </div>
-          </div>
-        </div>
-
-        <div class="price-summary">
-          <div class="main-price" id="main-price">—</div>
-          <div class="main-change" id="main-change">Waiting for market data</div>
-        </div>
-      </section>
-
-      <section class="stats-strip">
-        <div class="stat">
-          <span>24H HIGH</span>
-          <strong id="stat-high">—</strong>
-        </div>
-        <div class="stat">
-          <span>24H LOW</span>
-          <strong id="stat-low">—</strong>
-        </div>
-        <div class="stat">
-          <span>24H VOLUME</span>
-          <strong id="stat-volume">—</strong>
-        </div>
-        <div class="stat">
-          <span>24H TURNOVER</span>
-          <strong id="stat-turnover">—</strong>
-        </div>
-        <div class="stat">
-          <span>BEST BID</span>
-          <strong id="stat-bid">—</strong>
-        </div>
-        <div class="stat">
-          <span>BEST ASK</span>
-          <strong id="stat-ask">—</strong>
-        </div>
-      </section>
-
-      <section class="chart-panel">
-        <div class="chart-topbar">
-          <div class="chart-title">
-            <span class="eyebrow">PRICE ACTION</span>
-            <h2>Свечной график</h2>
-          </div>
-
-          <div class="chart-controls">
-            <div class="timeframes" id="timeframes">
-              <button data-interval="1" class="active">1m</button>
-              <button data-interval="5">5m</button>
-              <button data-interval="15">15m</button>
-              <button data-interval="60">1H</button>
-              <button data-interval="240">4H</button>
-              <button data-interval="D">1D</button>
-              <button data-interval="W">1W</button>
-            </div>
-            <select id="chart-style" class="chart-style">
-              <option value="Candles">Candles</option>
-              <option value="Bars">Bars</option>
-              <option value="Line">Line</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="chart-meta">
-          <span id="chart-instrument">BTCUSDT · 1 MINUTE</span>
-          <span id="chart-source">TradingView chart</span>
-        </div>
-
-        <div id="tradingview-chart" class="tradingview-chart"></div>
-      </section>
-
-      <section class="lower-grid">
-        <div class="panel volume-panel">
-          <div class="panel-heading">
-            <div>
-              <span class="eyebrow">MARKET ACTIVITY</span>
-              <h2>Объём и активность</h2>
-            </div>
-            <span class="panel-tag">24H</span>
-          </div>
-          <div class="volume-stats">
-            <div><span>Base volume</span><strong id="detail-base-volume">—</strong></div>
-            <div><span>Quote volume</span><strong id="detail-quote-volume">—</strong></div>
-            <div><span>Trades</span><strong id="detail-trades">—</strong></div>
-            <div><span>Price change</span><strong id="detail-change">—</strong></div>
-          </div>
-        </div>
-
-        <div class="panel range-panel">
-          <div class="panel-heading">
-            <div>
-              <span class="eyebrow">PRICE RANGE</span>
-              <h2>Диапазон торгов</h2>
-            </div>
-            <span class="panel-tag">24H</span>
-          </div>
-          <div class="range-values">
-            <span id="range-low">—</span>
-            <span id="range-high">—</span>
-          </div>
-          <div class="range-track"><div id="range-marker"></div></div>
-          <div class="range-caption">
-            <span>LOW</span><span>HIGH</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="lower-grid second-row">
-        <div class="panel orderbook-panel">
-          <div class="panel-heading">
-            <div>
-              <span class="eyebrow">ORDER BOOK</span>
-              <h2>Стакан заявок</h2>
-            </div>
-            <span class="panel-tag">TOP 10</span>
-          </div>
-          <div class="orderbook-head">
-            <span>PRICE (USDT)</span>
-            <span>AMOUNT</span>
-            <span>TOTAL</span>
-          </div>
-          <div id="asks" class="book-side asks">
-            <div class="book-empty">Загрузка заявок…</div>
-          </div>
-          <div class="spread-row">
-            <span>SPREAD</span><strong id="book-spread">—</strong>
-          </div>
-          <div id="bids" class="book-side bids">
-            <div class="book-empty">Загрузка заявок…</div>
-          </div>
-        </div>
-
-        <div class="panel indicators-panel">
-          <div class="panel-heading">
-            <div>
-              <span class="eyebrow">TECHNICAL ANALYSIS</span>
-              <h2>Индикаторы</h2>
-            </div>
-            <span class="panel-tag">CHART STUDIES</span>
-          </div>
-          <div class="indicator-list">
-            <div><span>RSI</span><strong>Relative Strength Index</strong><em>В графике</em></div>
-            <div><span>MACD</span><strong>Moving Average Convergence</strong><em>В графике</em></div>
-            <div><span>EMA</span><strong>Exponential Moving Average</strong><em>В графике</em></div>
-            <div><span>SMA</span><strong>Simple Moving Average</strong><em>В графике</em></div>
-            <div><span>BB</span><strong>Bollinger Bands</strong><em>В графике</em></div>
-            <div><span>VWAP</span><strong>Volume Weighted Average</strong><em>В графике</em></div>
-          </div>
-          <p class="indicator-note">Индикаторы можно включить в настройках графика TradingView.</p>
-        </div>
-      </section>
-
-      <section class="panel market-table-panel">
+      <aside class="watchlist-panel">
         <div class="panel-heading">
           <div>
-            <span class="eyebrow">MARKET STATISTICS</span>
-            <h2>Сравнение инструментов</h2>
+            <span class="eyebrow">MARKET DIRECTORY</span>
+            <h2>Инструменты</h2>
           </div>
-          <span class="panel-tag">LIVE CRYPTO DATA</span>
+          <span class="instrument-count" id="instrument-count">—</span>
         </div>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>ASSET</th><th>LAST PRICE</th><th>24H CHANGE</th>
-                <th>24H HIGH</th><th>24H LOW</th><th>VOLUME</th><th>QUOTE VOLUME</th>
-              </tr>
-            </thead>
-            <tbody id="market-table-body">
-              <tr><td colspan="7">Загрузка рыночных данных…</td></tr>
-            </tbody>
-          </table>
+
+        <label class="search-box">
+          <span>⌕</span>
+          <input id="instrument-search" type="search" placeholder="Поиск инструмента..." autocomplete="off">
+        </label>
+
+        <div class="watchlist-columns">
+          <span>ИНСТРУМЕНТ</span>
+          <span>ЦЕНА</span>
         </div>
+
+        <div class="watchlist-list" id="watchlist-list"></div>
+
+        <div class="watchlist-footer">
+          <span class="live-dot"></span>
+          <span>PUBLIC MARKET DATA</span>
+        </div>
+      </aside>
+
+      <section class="workspace">
+
+        <div class="instrument-header">
+          <div class="instrument-title">
+            <div class="instrument-icon" id="instrument-icon">₿</div>
+            <div>
+              <div class="instrument-name-line">
+                <h1 id="selected-name">Bitcoin</h1>
+                <span class="symbol-tag" id="selected-symbol">BTCUSDT</span>
+              </div>
+              <p id="selected-description">Bitcoin / Tether · Cryptocurrency</p>
+            </div>
+          </div>
+
+          <div class="instrument-price-block">
+            <div class="main-price" id="selected-price">Загрузка...</div>
+            <div class="price-change" id="selected-change">Ожидание данных</div>
+          </div>
+        </div>
+
+        <div class="stats-strip">
+          <div class="stat-cell">
+            <span>24H HIGH</span>
+            <strong id="stat-high">—</strong>
+          </div>
+          <div class="stat-cell">
+            <span>24H LOW</span>
+            <strong id="stat-low">—</strong>
+          </div>
+          <div class="stat-cell">
+            <span>24H VOLUME</span>
+            <strong id="stat-volume">—</strong>
+          </div>
+          <div class="stat-cell">
+            <span>24H TURNOVER</span>
+            <strong id="stat-turnover">—</strong>
+          </div>
+          <div class="stat-cell">
+            <span>BEST BID</span>
+            <strong id="stat-bid">—</strong>
+          </div>
+          <div class="stat-cell">
+            <span>BEST ASK</span>
+            <strong id="stat-ask">—</strong>
+          </div>
+        </div>
+
+        <section class="chart-panel">
+          <div class="chart-heading">
+            <div>
+              <span class="eyebrow">PRICE DEVELOPMENT</span>
+              <h2>График рынка</h2>
+            </div>
+
+            <div class="chart-tools">
+              <div class="timeframes" id="timeframes">
+                <button data-interval="1m">1m</button>
+                <button data-interval="5m">5m</button>
+                <button data-interval="15m">15m</button>
+                <button data-interval="1h" class="active">1H</button>
+                <button data-interval="4h">4H</button>
+                <button data-interval="1d">1D</button>
+                <button data-interval="1w">1W</button>
+              </div>
+              <button class="chart-expand" id="chart-expand" title="Развернуть график">⛶</button>
+            </div>
+          </div>
+
+          <div class="chart-legend">
+            <span><i class="legend-candle"></i> Candlesticks</span>
+            <span><i class="legend-volume"></i> Volume</span>
+            <span id="chart-source">SOURCE: BINANCE PUBLIC API</span>
+          </div>
+
+          <div class="chart-container" id="chart-container">
+            <div id="price-chart"></div>
+            <div id="tradingview-chart" class="tradingview-chart hidden"></div>
+            <div class="chart-loading" id="chart-loading">Загрузка рыночных данных...</div>
+          </div>
+
+          <div class="chart-footer">
+            <span id="chart-range-label">Период: 1 час</span>
+            <span id="chart-updated">Обновление: —</span>
+          </div>
+        </section>
+
+        <section class="lower-grid">
+
+          <div class="data-panel">
+            <div class="panel-heading compact">
+              <div>
+                <span class="eyebrow">MARKET ACTIVITY</span>
+                <h2>Рыночная активность</h2>
+              </div>
+              <span class="subtle-label">24 HOURS</span>
+            </div>
+
+            <div class="activity-grid">
+              <div class="activity-item">
+                <span>Изменение цены</span>
+                <strong id="activity-change">—</strong>
+              </div>
+              <div class="activity-item">
+                <span>Объём торгов</span>
+                <strong id="activity-volume">—</strong>
+              </div>
+              <div class="activity-item">
+                <span>Максимум</span>
+                <strong id="activity-high">—</strong>
+              </div>
+              <div class="activity-item">
+                <span>Минимум</span>
+                <strong id="activity-low">—</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="data-panel">
+            <div class="panel-heading compact">
+              <div>
+                <span class="eyebrow">TECHNICAL OVERVIEW</span>
+                <h2>Технические показатели</h2>
+              </div>
+            </div>
+
+            <div class="technical-grid">
+              <div class="technical-item">
+                <span>RSI (14)</span>
+                <strong id="indicator-rsi">—</strong>
+              </div>
+              <div class="technical-item">
+                <span>EMA (20)</span>
+                <strong id="indicator-ema">—</strong>
+              </div>
+              <div class="technical-item">
+                <span>Последняя свеча</span>
+                <strong id="indicator-candle">—</strong>
+              </div>
+              <div class="technical-item">
+                <span>Тренд</span>
+                <strong id="indicator-trend">—</strong>
+              </div>
+            </div>
+          </div>
+
+        </section>
+
+        <section class="market-table-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">GLOBAL MARKET WATCH</span>
+              <h2>Обзор рынка</h2>
+            </div>
+            <span class="subtle-label" id="market-table-label">CRYPTO ASSETS</span>
+          </div>
+
+          <div class="table-scroll">
+            <table class="market-table">
+              <thead>
+                <tr>
+                  <th>ИНСТРУМЕНТ</th>
+                  <th>ПОСЛЕДНЯЯ ЦЕНА</th>
+                  <th>ИЗМЕНЕНИЕ 24Ч</th>
+                  <th>МАКСИМУМ 24Ч</th>
+                  <th>МИНИМУМ 24Ч</th>
+                  <th>ОБОРОТ 24Ч</th>
+                </tr>
+              </thead>
+              <tbody id="market-table-body">
+                <tr><td colspan="6" class="table-empty">Загрузка данных рынка...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
       </section>
 
-      <footer class="terminal-footer">
-        <span>THE MONETARY ARCHIVE · INSTITUTIONAL TERMINAL</span>
-        <span id="last-updated">LAST UPDATE: —</span>
-        <span>MARKET DATA MAY BE DELAYED</span>
-      </footer>
-    </section>
+      <aside class="right-panel">
 
-    <aside class="right-sidebar">
-      <div class="right-heading">
-        <span class="eyebrow">INSTRUMENT ANALYSIS</span>
-        <h2>Статистика</h2>
-      </div>
+        <section class="right-card">
+          <div class="panel-heading compact">
+            <div>
+              <span class="eyebrow">INSTRUMENT DATA</span>
+              <h2>Статистика</h2>
+            </div>
+          </div>
 
-      <div class="right-price">
-        <span>LAST PRICE</span>
-        <strong id="side-price">—</strong>
-        <b id="side-change">—</b>
-      </div>
+          <div class="detail-list">
+            <div><span>Инструмент</span><strong id="detail-name">—</strong></div>
+            <div><span>Тикер</span><strong id="detail-symbol">—</strong></div>
+            <div><span>Класс активов</span><strong id="detail-category">—</strong></div>
+            <div><span>Последняя цена</span><strong id="detail-price">—</strong></div>
+            <div><span>Изменение</span><strong id="detail-change">—</strong></div>
+            <div><span>Открытие 24ч</span><strong id="detail-open">—</strong></div>
+            <div><span>Максимум 24ч</span><strong id="detail-high">—</strong></div>
+            <div><span>Минимум 24ч</span><strong id="detail-low">—</strong></div>
+            <div><span>Объём базовый</span><strong id="detail-base-volume">—</strong></div>
+            <div><span>Объём в USDT</span><strong id="detail-quote-volume">—</strong></div>
+          </div>
+        </section>
 
-      <div class="right-section">
-        <div class="right-section-title">PRICE STATISTICS</div>
-        <div class="data-row"><span>Open</span><strong id="side-open">—</strong></div>
-        <div class="data-row"><span>High</span><strong id="side-high">—</strong></div>
-        <div class="data-row"><span>Low</span><strong id="side-low">—</strong></div>
-        <div class="data-row"><span>Previous close</span><strong id="side-prev">—</strong></div>
-        <div class="data-row"><span>Price change</span><strong id="side-change">—</strong></div>
-        <div class="data-row"><span>Weighted average</span><strong id="side-vwap">—</strong></div>
-      </div>
+        <section class="right-card orderbook-card">
+          <div class="panel-heading compact">
+            <div>
+              <span class="eyebrow">MARKET DEPTH</span>
+              <h2>Стакан заявок</h2>
+            </div>
+            <span class="subtle-label">TOP 5</span>
+          </div>
 
-      <div class="right-section">
-        <div class="right-section-title">VOLUME STATISTICS</div>
-        <div class="data-row"><span>Base volume</span><strong id="side-volume">—</strong></div>
-        <div class="data-row"><span>Quote volume</span><strong id="side-quote-volume">—</strong></div>
-        <div class="data-row"><span>Trades</span><strong id="side-trades">—</strong></div>
-      </div>
+          <div class="orderbook-head">
+            <span>Цена (USDT)</span>
+            <span>Количество</span>
+          </div>
 
-      <div class="right-section">
-        <div class="right-section-title">MARKET INFORMATION</div>
-        <div class="data-row"><span>Instrument</span><strong id="side-symbol">BTCUSDT</strong></div>
-        <div class="data-row"><span>Market</span><strong id="side-market">SPOT</strong></div>
-        <div class="data-row"><span>Source</span><strong id="side-source">BINANCE</strong></div>
-        <div class="data-row"><span>24H range</span><strong id="side-range">—</strong></div>
-      </div>
+          <div class="orderbook-side asks" id="orderbook-asks">
+            <div class="orderbook-empty">Нет данных</div>
+          </div>
 
-      <div class="right-disclaimer">
-        <span class="market-dot"></span>
-        <p>Показатели поступают от внешних поставщиков данных. Отсутствующие данные не заменяются расчётными котировками.</p>
-      </div>
-    </aside>
-  </main>
+          <div class="orderbook-spread">
+            <span>SPREAD</span>
+            <strong id="orderbook-spread">—</strong>
+          </div>
 
-  <script src="https://s3.tradingview.com/tv.js"></script>
-  <script src="app.js"></script>
+          <div class="orderbook-side bids" id="orderbook-bids">
+            <div class="orderbook-empty">Нет данных</div>
+          </div>
+        </section>
+
+        <section class="right-card source-card">
+          <span class="eyebrow">DATA INFORMATION</span>
+          <div class="source-row">
+            <span>Источник</span>
+            <strong id="data-source">Binance</strong>
+          </div>
+          <div class="source-row">
+            <span>Последнее обновление</span>
+            <strong id="data-updated">—</strong>
+          </div>
+          <div class="source-row">
+            <span>Статус</span>
+            <strong id="data-status">Ожидание</strong>
+          </div>
+          <p class="source-note" id="source-note">Данные загружаются из публичного источника.</p>
+        </section>
+
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span>THE MONETARY ARCHIVE</span>
+      <span>MARKET DATA TERMINAL</span>
+      <span>DATA MAY BE DELAYED</span>
+    </footer>
+
+  </div>
 </body>
 </html>
