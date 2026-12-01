@@ -1,283 +1,454 @@
-"use strict";
-
+/* THE MONETARY ARCHIVE — DATA ENGINE */
 (() => {
-  const CACHE = new Map();
+  "use strict";
 
-  const FALLBACK = {
-    crypto: [
-      { id: "bitcoin", name: "Bitcoin", symbol: "BTC", price: 0, change: 0 },
-      { id: "ethereum", name: "Ethereum", symbol: "ETH", price: 0, change: 0 },
-      { id: "solana", name: "Solana", symbol: "SOL", price: 0, change: 0 },
-      { id: "binancecoin", name: "BNB", symbol: "BNB", price: 0, change: 0 },
-      { id: "ripple", name: "XRP", symbol: "XRP", price: 0, change: 0 },
-      { id: "dogecoin", name: "Dogecoin", symbol: "DOGE", price: 0, change: 0 }
-    ],
-    countries: [
-      { code: "USA", name: "United States", region: "Americas" },
-      { code: "CHN", name: "China", region: "Asia" },
-      { code: "DEU", name: "Germany", region: "Europe" },
-      { code: "JPN", name: "Japan", region: "Asia" },
-      { code: "IND", name: "India", region: "Asia" },
-      { code: "GBR", name: "United Kingdom", region: "Europe" },
-      { code: "FRA", name: "France", region: "Europe" },
-      { code: "BRA", name: "Brazil", region: "Americas" },
-      { code: "CAN", name: "Canada", region: "Americas" },
-      { code: "ITA", name: "Italy", region: "Europe" },
-      { code: "KOR", name: "South Korea", region: "Asia" },
-      { code: "AUS", name: "Australia", region: "Asia Pacific" },
-      { code: "RUS", name: "Russia", region: "Europe & Asia" },
-      { code: "MEX", name: "Mexico", region: "Americas" },
-      { code: "ESP", name: "Spain", region: "Europe" },
-      { code: "IDN", name: "Indonesia", region: "Asia" },
-      { code: "TUR", name: "Türkiye", region: "Europe & Asia" },
-      { code: "SAU", name: "Saudi Arabia", region: "Middle East" },
-      { code: "NLD", name: "Netherlands", region: "Europe" },
-      { code: "CHE", name: "Switzerland", region: "Europe" }
-    ]
+  const API = {
+    nbp: "https://api.nbp.pl/api",
+    worldBank: "https://api.worldbank.org/v2",
+    coin: "https://api.coingecko.com/api/v3"
   };
 
-  async function request(url, options = {}) {
-    const key = url;
-    const maxAge = options.maxAge ?? 60000;
-    const cached = CACHE.get(key);
+  const COUNTRY_LIST = [
+    ["US","USA","United States","USD",["New York Stock Exchange","NASDAQ"]],
+    ["GB","GBR","United Kingdom","GBP",["London Stock Exchange"]],
+    ["DE","DEU","Germany","EUR",["Frankfurt Stock Exchange · Xetra"]],
+    ["FR","FRA","France","EUR",["Euronext Paris"]],
+    ["PL","POL","Poland","PLN",["Warsaw Stock Exchange"]],
+    ["JP","JPN","Japan","JPY",["Tokyo Stock Exchange"]],
+    ["CN","CHN","China","CNY",["Shanghai Stock Exchange","Shenzhen Stock Exchange"]],
+    ["IN","IND","India","INR",["National Stock Exchange of India","BSE"]],
+    ["CA","CAN","Canada","CAD",["Toronto Stock Exchange"]],
+    ["AU","AUS","Australia","AUD",["Australian Securities Exchange"]],
+    ["CH","CHE","Switzerland","CHF",["SIX Swiss Exchange"]],
+    ["BR","BRA","Brazil","BRL",["B3"]],
+    ["KR","KOR","South Korea","KRW",["Korea Exchange"]],
+    ["SG","SGP","Singapore","SGD",["Singapore Exchange"]],
+    ["MX","MEX","Mexico","MXN",["Bolsa Mexicana de Valores"]],
+    ["ZA","ZAF","South Africa","ZAR",["Johannesburg Stock Exchange"]],
+    ["SE","SWE","Sweden","SEK",["Nasdaq Stockholm"]],
+    ["NO","NOR","Norway","NOK",["Oslo Børs"]],
+    ["DK","DNK","Denmark","DKK",["Nasdaq Copenhagen"]],
+    ["CZ","CZE","Czechia","CZK",["Prague Stock Exchange"]],
+    ["HU","HUN","Hungary","HUF",["Budapest Stock Exchange"]],
+    ["TR","TUR","Türkiye","TRY",["Borsa Istanbul"]],
+    ["ID","IDN","Indonesia","IDR",["Indonesia Stock Exchange"]],
+    ["TH","THA","Thailand","THB",["Stock Exchange of Thailand"]],
+    ["NZ","NZL","New Zealand","NZD",["New Zealand Exchange"]],
+    ["AR","ARG","Argentina","ARS",["BYMA"]],
+    ["NG","NGA","Nigeria","NGN",["Nigerian Exchange"]],
+    ["EG","EGY","Egypt","EGP",["Egyptian Exchange"]],
+    ["RU","RUS","Russian Federation","RUB",["Moscow Exchange"]],
+    ["UA","UKR","Ukraine","UAH",["Ukrainian Exchange"]]
+  ];
 
-    if (cached && Date.now() - cached.time < maxAge) {
-      return cached.value;
+  const COUNTRIES = Object.fromEntries(
+    COUNTRY_LIST.map(([iso, wb, name, currency, exchanges]) => [
+      iso, { iso, wb, name, currency, exchanges }
+    ])
+  );
+
+  const WB_TO_ISO = Object.fromEntries(
+    COUNTRY_LIST.map(([iso, wb]) => [wb, iso])
+  );
+
+  const NUMERIC_ISO = {
+    US:"840", GB:"826", DE:"276", FR:"250", PL:"616",
+    JP:"392", CN:"156", IN:"356", CA:"124", AU:"036",
+    CH:"756", BR:"076", KR:"410", SG:"702", MX:"484",
+    ZA:"710", SE:"752", NO:"578", DK:"208", CZ:"203",
+    HU:"348", TR:"792", ID:"360", TH:"764", NZ:"554",
+    AR:"032", NG:"566", EG:"818", RU:"643", UA:"804"
+  };
+
+  const CURRENCIES = [
+    "USD","EUR","GBP","CHF","JPY","CAD","AUD","CNY","INR",
+    "BRL","PLN","SEK","NOK","DKK","CZK","HUF","KRW","SGD",
+    "MXN","ZAR","TRY","IDR","THB","NZD","ARS","NGN","EGP",
+    "RUB","UAH"
+  ];
+
+  const INDICATORS = {
+    inflation: {
+      code: "FP.CPI.TOTL.ZG",
+      name: "Inflation",
+      unit: "%"
+    },
+    gdp: {
+      code: "NY.GDP.MKTP.KD.ZG",
+      name: "GDP growth",
+      unit: "%"
+    },
+    unemployment: {
+      code: "SL.UEM.TOTL.ZS",
+      name: "Unemployment",
+      unit: "%"
+    }
+  };
+
+  const cache = new Map();
+  let dashboardCache = null;
+  let lastSuccessfulDashboard = null;
+  let loadingPromise = null;
+
+  function number(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const result = Number(value);
+    return Number.isFinite(result) ? result : null;
+  }
+
+  async function getJSON(url, ttl = 300000) {
+    const cached = cache.get(url);
+
+    if (cached && Date.now() - cached.time < ttl) {
+      return cached.data;
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), 18000);
 
     try {
       const response = await fetch(url, {
         signal: controller.signal,
-        cache: "no-store",
         headers: { Accept: "application/json" }
       });
 
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
 
-      const value = await response.json();
-      CACHE.set(key, { value, time: Date.now() });
-      return value;
+      const result = await response.json();
+      cache.set(url, { time: Date.now(), data: result });
+      return result;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timeout);
     }
   }
 
-  function number(value, digits = 2) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
+  async function loadNBP() {
+    const results = await Promise.allSettled([
+      getJSON(`${API.nbp}/exchangerates/tables/a/?format=json`, 300000),
+      getJSON(`${API.nbp}/cenyzlota/last/1/?format=json`, 300000)
+    ]);
 
-    return n.toLocaleString("en-US", {
-      maximumFractionDigits: digits,
-      minimumFractionDigits: digits
+    if (results[0].status !== "fulfilled") {
+      throw results[0].reason;
+    }
+
+    const table = results[0].value?.[0];
+    if (!table?.rates) throw new Error("NBP returned no exchange rates.");
+
+    const plnPerUnit = { PLN: 1 };
+
+    table.rates.forEach(rate => {
+      const value = number(rate.mid);
+      if (value !== null) plnPerUnit[rate.code] = value;
     });
+
+    const gold = results[1].status === "fulfilled"
+      ? results[1].value?.[0]
+      : null;
+
+    return {
+      plnPerUnit,
+      tableDate: table.effectiveDate,
+      tableNo: table.no,
+      rates: table.rates.map(rate => ({
+        code: rate.code,
+        name: rate.currency,
+        pln: number(rate.mid)
+      })),
+      goldPLNPerGram: number(gold?.cena),
+      goldDate: gold?.data || null
+    };
   }
 
-  function money(value, currency = "USD", digits = 2) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
+  async function loadBitcoin() {
+    const url =
+      `${API.coin}/simple/price?ids=bitcoin&vs_currencies=usd` +
+      `&include_24hr_change=true&include_market_cap=true` +
+      `&include_24hr_vol=true&include_last_updated_at=true`;
+
+    const historyUrl =
+      `${API.coin}/coins/bitcoin/market_chart?vs_currency=usd&days=30&interval=daily`;
+
+    const results = await Promise.allSettled([
+      getJSON(url, 120000),
+      getJSON(historyUrl, 600000)
+    ]);
+
+    if (results[0].status !== "fulfilled") {
+      throw results[0].reason;
+    }
+
+    const btc = results[0].value?.bitcoin;
+    if (!btc || number(btc.usd) === null) {
+      throw new Error("Bitcoin price is unavailable.");
+    }
+
+    const history = results[1].status === "fulfilled"
+      ? results[1].value?.prices || []
+      : [];
+
+    return {
+      usd: number(btc.usd),
+      change24h: number(btc.usd_24h_change),
+      marketCapUsd: number(btc.usd_market_cap),
+      volume24hUsd: number(btc.usd_24h_vol),
+      updatedAt: btc.last_updated_at
+        ? new Date(btc.last_updated_at * 1000).toISOString()
+        : new Date().toISOString(),
+      history: history.map(point => ({
+        time: point[0],
+        value: number(point[1])
+      })).filter(point => point.value !== null)
+    };
+  }
+
+  async function loadBitcoinHistory(days = 30) {
+    const safeDays = Math.max(1, Math.min(365, Number(days) || 30));
+    const data = await getJSON(
+      `${API.coin}/coins/bitcoin/market_chart?vs_currency=usd&days=${safeDays}&interval=daily`,
+      600000
+    );
+
+    return (data.prices || []).map(point => ({
+      time: point[0],
+      value: number(point[1])
+    })).filter(point => point.value !== null);
+  }
+
+  async function loadCountryIndicator(countryCode, indicatorKey) {
+    const country = COUNTRIES[countryCode];
+    const definition = INDICATORS[indicatorKey];
+
+    if (!country || !definition) return [];
+
+    const url =
+      `${API.worldBank}/country/${country.wb}/indicator/${definition.code}` +
+      `?format=json&per_page=20`;
+
+    const response = await getJSON(url, 3600000);
+    const rows = response?.[1] || [];
+
+    return rows
+      .filter(row => row.value !== null)
+      .map(row => ({
+        country: countryCode,
+        countryName: country.name,
+        kind: indicatorKey,
+        indicatorName: definition.name,
+        value: number(row.value),
+        year: String(row.date),
+        date: String(row.date),
+        unit: definition.unit,
+        source: "World Bank"
+      }))
+      .filter(row => row.value !== null)
+      .sort((a, b) => Number(b.year) - Number(a.year));
+  }
+
+  async function loadEconomy() {
+    const countryCodes = COUNTRY_LIST.map(item => item[1]).join(";");
+    const jobs = Object.entries(INDICATORS);
+
+    const results = await Promise.allSettled(
+      jobs.map(([key, definition]) => {
+        const url =
+          `${API.worldBank}/country/${countryCodes}/indicator/${definition.code}` +
+          `?format=json&per_page=2000`;
+
+        return getJSON(url, 3600000).then(response => ({ key, response }));
+      })
+    );
+
+    const records = [];
+    const errors = [];
+
+    results.forEach((result, index) => {
+      const [kind, definition] = jobs[index];
+
+      if (result.status !== "fulfilled") {
+        errors.push(`${kind}: ${result.reason?.message || "Unavailable"}`);
+        return;
+      }
+
+      const rows = result.value.response?.[1] || [];
+
+      rows.forEach(row => {
+        if (row.value === null) return;
+
+        const iso = WB_TO_ISO[row.country?.id];
+        if (!iso) return;
+
+        records.push({
+          country: iso,
+          countryName: COUNTRIES[iso].name,
+          kind,
+          indicatorName: definition.name,
+          value: number(row.value),
+          year: String(row.date),
+          date: String(row.date),
+          unit: definition.unit,
+          source: "World Bank"
+        });
+      });
+    });
+
+    return {
+      records: records.filter(row => row.value !== null),
+      errors
+    };
+  }
+
+  async function loadDashboard(force = false) {
+    if (loadingPromise) return loadingPromise;
+
+    if (
+      !force &&
+      dashboardCache &&
+      Date.now() - dashboardCache.checkedAt < 300000
+    ) {
+      return dashboardCache;
+    }
+
+    loadingPromise = (async () => {
+      const results = await Promise.allSettled([
+        loadNBP(),
+        loadBitcoin(),
+        loadEconomy()
+      ]);
+
+      const fx = results[0].status === "fulfilled" ? results[0].value : null;
+      const bitcoin = results[1].status === "fulfilled" ? results[1].value : null;
+      const economyResult = results[2].status === "fulfilled"
+        ? results[2].value
+        : { records: [], errors: [] };
+
+      const dashboard = {
+        checkedAt: Date.now(),
+        generatedAt: new Date().toISOString(),
+        fx,
+        bitcoin,
+        economy: economyResult.records,
+        errors: {
+          fx: results[0].status === "rejected" ? results[0].reason.message : null,
+          bitcoin: results[1].status === "rejected" ? results[1].reason.message : null,
+          economy: results[2].status === "rejected" ? results[2].reason.message : null
+        },
+        sources: [
+          {
+            name: "National Bank of Poland",
+            status: fx ? "online" : "error",
+            date: fx?.tableDate || null,
+            detail: "Published exchange-rate table"
+          },
+          {
+            name: "CoinGecko",
+            status: bitcoin ? "online" : "error",
+            date: bitcoin?.updatedAt || null,
+            detail: "Bitcoin market data"
+          },
+          {
+            name: "World Bank",
+            status: economyResult.records.length ? "online" : "error",
+            date: null,
+            detail: "Annual economic indicators"
+          }
+        ]
+      };
+
+      if (fx || bitcoin || economyResult.records.length) {
+        dashboardCache = dashboard;
+        lastSuccessfulDashboard = dashboard;
+      }
+
+      return dashboardCache || dashboard || lastSuccessfulDashboard;
+    })().finally(() => {
+      loadingPromise = null;
+    });
+
+    return loadingPromise;
+  }
+
+  function getRate(currency, fx) {
+    const source = fx || dashboardCache?.fx;
+    if (currency === "PLN") return 1;
+    return source?.plnPerUnit?.[currency] ?? null;
+  }
+
+  function convert(amount, from, to, fx) {
+    const value = number(amount);
+    const fromRate = getRate(from, fx);
+    const toRate = getRate(to, fx);
+
+    if (
+      value === null ||
+      fromRate === null ||
+      toRate === null ||
+      toRate === 0
+    ) return null;
+
+    return value * fromRate / toRate;
+  }
+
+  function format(value, currency = "USD", digits = 2) {
+    if (!Number.isFinite(value)) return "—";
 
     try {
       return new Intl.NumberFormat("en-US", {
         style: "currency",
         currency,
+        minimumFractionDigits: digits,
         maximumFractionDigits: digits
-      }).format(n);
+      }).format(value);
     } catch {
-      return `${currency} ${number(n, digits)}`;
+      return `${value.toFixed(digits)} ${currency}`;
     }
   }
 
-  function signed(value, digits = 2) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
-    return `${n > 0 ? "+" : ""}${number(n, digits)}%`;
+  function goldIn(currency, fx) {
+    const source = fx || dashboardCache?.fx;
+    if (!source || !Number.isFinite(source.goldPLNPerGram)) return null;
+
+    const gram = convert(source.goldPLNPerGram, "PLN", currency, source);
+    return gram === null ? null : gram * 31.1034768;
   }
 
-  async function getCrypto() {
-    const ids = FALLBACK.crypto.map(item => item.id).join(",");
-    const url =
-      "https://api.coingecko.com/api/v3/coins/markets" +
-      `?vs_currency=usd&ids=${ids}&order=market_cap_desc&per_page=20&page=1&sparkline=true` +
-      "&price_change_percentage=24h";
+  async function getCountryData(code) {
+    const country = COUNTRIES[code];
+    if (!country) throw new Error("Country data is not configured.");
 
-    try {
-      const rows = await request(url, { maxAge: 60000 });
-      return rows.map(row => ({
-        id: row.id,
-        name: row.name,
-        symbol: String(row.symbol || "").toUpperCase(),
-        price: Number(row.current_price) || 0,
-        change: Number(row.price_change_percentage_24h) || 0,
-        marketCap: Number(row.market_cap) || 0,
-        volume: Number(row.total_volume) || 0,
-        image: row.image || "",
-        history: row.sparkline_in_7d?.price || []
-      }));
-    } catch (error) {
-      console.warn("Crypto data unavailable:", error);
-      return FALLBACK.crypto;
-    }
-  }
-
-  async function getRates(base = "USD") {
-    const url = `https://api.frankfurter.app/latest?from=${encodeURIComponent(base)}`;
-
-    try {
-      const data = await request(url, { maxAge: 900000 });
-      return {
-        base: data.base,
-        date: data.date,
-        rates: data.rates || {}
-      };
-    } catch (error) {
-      console.warn("FX data unavailable:", error);
-      return {
-        base,
-        date: null,
-        rates: {
-          EUR: 0.92, GBP: 0.79, JPY: 150,
-          CHF: 0.88, CAD: 1.36, AUD: 1.52,
-          PLN: 4.0, CNY: 7.2
-        }
-      };
-    }
-  }
-
-  async function convert(amount, from, to) {
-    const value = Number(amount);
-    if (!Number.isFinite(value)) return null;
-    if (from === to) return value;
-
-    const data = await getRates(from);
-    const rate = Number(data.rates[to]);
-    return Number.isFinite(rate) ? value * rate : null;
-  }
-
-  async function getCountry(code) {
-    const indicators = {
-      gdp: "NY.GDP.MKTP.CD",
-      growth: "NY.GDP.MKTP.KD.ZG",
-      inflation: "FP.CPI.TOTL.ZG",
-      population: "SP.POP.TOTL",
-      unemployment: "SL.UEM.TOTL.ZS",
-      trade: "NE.TRD.GNFS.ZS"
-    };
-
-    const result = {
-      code,
-      name: FALLBACK.countries.find(c => c.code === code)?.name || code,
-      gdp: null,
-      growth: null,
-      inflation: null,
-      population: null,
-      unemployment: null,
-      trade: null,
-      year: null
-    };
-
-    const entries = Object.entries(indicators);
-
-    await Promise.all(entries.map(async ([key, indicator]) => {
-      const url =
-        `https://api.worldbank.org/v2/country/${code}/indicator/${indicator}` +
-        "?format=json&mrv=5&per_page=5";
-
-      try {
-        const data = await request(url, { maxAge: 86400000 });
-        const rows = Array.isArray(data?.[1]) ? data[1] : [];
-        const latest = rows.find(row => row.value !== null);
-
-        if (latest) {
-          result[key] = Number(latest.value);
-          result.year = Math.max(Number(result.year) || 0, Number(latest.date) || 0);
-        }
-      } catch (error) {
-        console.warn(`World Bank ${code}/${key}:`, error);
-      }
-    }));
-
-    return result;
-  }
-
-  async function getWorld() {
-    const world = await getCountry("WLD");
-    return world;
-  }
-
-  async function getCountryList() {
-    try {
-      const data = await request(
-        "https://api.worldbank.org/v2/country?format=json&per_page=300",
-        { maxAge: 86400000 }
-      );
-
-      return (data?.[1] || [])
-        .filter(c => c.region?.id !== "NA")
-        .map(c => ({
-          code: c.id,
-          name: c.name,
-          region: c.region?.value || "Other"
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-    } catch (error) {
-      console.warn("Country list unavailable:", error);
-      return FALLBACK.countries;
-    }
-  }
-
-  async function getHistory(asset, days = 30) {
-    const coin = {
-      BTC: "bitcoin",
-      ETH: "ethereum",
-      SOL: "solana",
-      BNB: "binancecoin",
-      XRP: "ripple",
-      DOGE: "dogecoin"
-    }[String(asset).toUpperCase()] || "bitcoin";
-
-    try {
-      const data = await request(
-        `https://api.coingecko.com/api/v3/coins/${coin}/market_chart?vs_currency=usd&days=${days}`,
-        { maxAge: 60000 }
-      );
-
-      return (data.prices || []).map(([time, price]) => ({
-        time,
-        value: Number(price)
-      }));
-    } catch (error) {
-      console.warn("Historical data unavailable:", error);
-      return [];
-    }
-  }
-
-  async function getMarketSnapshot() {
-    const crypto = await getCrypto();
-    const rates = await getRates("USD");
+    const results = await Promise.allSettled(
+      Object.keys(INDICATORS).map(key => loadCountryIndicator(code, key))
+    );
 
     return {
-      crypto,
-      rates,
-      updated: new Date().toISOString()
+      country,
+      indicators: results.map((result, index) => ({
+        key: Object.keys(INDICATORS)[index],
+        name: INDICATORS[Object.keys(INDICATORS)[index]].name,
+        rows: result.status === "fulfilled" ? result.value : [],
+        latest: result.status === "fulfilled" ? result.value[0] || null : null
+      }))
     };
   }
 
-  window.ArchiveData = {
-    request,
-    number,
-    money,
-    signed,
-    getCrypto,
-    getRates,
+  window.ArchiveData = Object.freeze({
+    version: "3.0.0",
+    countries: COUNTRIES,
+    countryList: COUNTRY_LIST,
+    numericISO: NUMERIC_ISO,
+    currencies: CURRENCIES,
+    indicators: INDICATORS,
+    loadDashboard,
+    loadBitcoinHistory,
+    getCountryData,
     convert,
-    getCountry,
-    getCountryList,
-    getWorld,
-    getHistory,
-    getMarketSnapshot,
-    fallbackCountries: FALLBACK.countries
-  };
+    format,
+    goldIn,
+    clearCache() {
+      cache.clear();
+      dashboardCache = null;
+    }
+  });
 })();
