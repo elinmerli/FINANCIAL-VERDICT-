@@ -1,555 +1,322 @@
 
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#090909">
-  <meta name="description" content="The Monetary Archive — Global Financial Markets and Market Intelligence.">
-  <title>The Monetary Archive — Global Markets</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0b">
+  <meta name="description" content="The Monetary Archive — профессиональный терминал рыночной статистики и графиков.">
+  <title>The Monetary Archive</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Playfair+Display:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="styles.css">
 
-  <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="https://s3.tradingview.com/tv.js"></script>
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
 </head>
 
 <body>
   <div class="app-shell">
 
-    <!-- HEADER -->
     <header class="topbar">
-
-      <a class="brand" href="./index.html">
+      <a class="brand" href="#">
         <span class="brand-mark">M</span>
-
-        <span class="brand-copy">
-          <strong>THE MONETARY ARCHIVE</strong>
-          <small>GLOBAL FINANCIAL INTELLIGENCE</small>
-        </span>
+        <span class="brand-name">THE MONETARY <b>ARCHIVE</b></span>
       </a>
 
       <div class="topbar-center">
         <span class="live-dot"></span>
-        <span>MARKET TERMINAL</span>
-        <span class="topbar-divider">/</span>
-        <span id="market-clock">--:--:-- UTC</span>
+        <span>GLOBAL MARKET TERMINAL</span>
       </div>
 
       <div class="topbar-right">
-        <span class="connection-indicator" id="connection-indicator">CONNECTING</span>
-        <span class="topbar-date" id="current-date">--</span>
+        <span id="market-status">MARKET DATA</span>
+        <span class="topbar-divider"></span>
+        <span id="clock">--:--:--</span>
       </div>
-
     </header>
 
-    <main class="main-content">
+    <main class="terminal">
 
-      <!-- PAGE TITLE -->
-      <section class="page-heading">
-
-        <div>
-          <div class="eyebrow">MARKET INTELLIGENCE / TERMINAL 01</div>
-
-          <h1>
-            Global Markets<span class="gold-dot">.</span>
-          </h1>
-
-          <p class="page-subtitle">
-            Financial markets, price action and technical intelligence.
-          </p>
+      <section class="market-strip">
+        <div class="strip-heading">MARKET OVERVIEW</div>
+        <div class="overview-item">
+          <span>S&P 500</span>
+          <strong id="overview-sp">—</strong>
+          <small id="overview-sp-change">TradingView</small>
         </div>
-
-        <div class="heading-meta">
-          <span class="meta-label">DATA STATUS</span>
-          <strong id="global-data-status">INITIALIZING</strong>
-          <small id="last-updated">Awaiting market feed</small>
+        <div class="overview-item">
+          <span>NASDAQ</span>
+          <strong id="overview-nasdaq">—</strong>
+          <small>TradingView</small>
         </div>
-
+        <div class="overview-item">
+          <span>BITCOIN</span>
+          <strong id="overview-btc">—</strong>
+          <small id="overview-btc-change">Loading</small>
+        </div>
+        <div class="overview-item">
+          <span>ETHEREUM</span>
+          <strong id="overview-eth">—</strong>
+          <small id="overview-eth-change">Loading</small>
+        </div>
+        <div class="overview-item">
+          <span>GOLD</span>
+          <strong id="overview-gold">—</strong>
+          <small>TradingView</small>
+        </div>
       </section>
 
-      <!-- MARKET CATEGORIES -->
-      <nav class="market-navigation" id="market-tabs">
+      <div class="workspace">
 
-        <button class="market-tab active" data-category="crypto">
-          CRYPTO
-        </button>
-
-        <button class="market-tab" data-category="stocks">
-          EQUITIES
-        </button>
-
-        <button class="market-tab" data-category="indices">
-          INDICES
-        </button>
-
-        <button class="market-tab" data-category="forex">
-          FOREX
-        </button>
-
-        <button class="market-tab" data-category="commodities">
-          COMMODITIES
-        </button>
-
-        <button class="market-tab" data-category="bonds">
-          BONDS
-        </button>
-
-      </nav>
-
-      <!-- SELECTED INSTRUMENT -->
-      <section class="market-overview">
-
-        <div class="overview-main">
-
-          <div class="instrument-kicker" id="instrument-category">
-            CRYPTOCURRENCY
+        <aside class="watchlist-panel">
+          <div class="panel-heading">
+            <span>MARKETS</span>
+            <span class="muted">01</span>
           </div>
 
-          <div class="instrument-title-row">
-            <h2 id="instrument-name">Bitcoin</h2>
-
-            <span class="instrument-symbol" id="instrument-symbol">
-              BTCUSDT
-            </span>
+          <div class="market-tabs" id="market-tabs">
+            <button class="market-tab active" data-category="crypto">Crypto</button>
+            <button class="market-tab" data-category="stocks">Stocks</button>
+            <button class="market-tab" data-category="indices">Indices</button>
+            <button class="market-tab" data-category="forex">Forex</button>
+            <button class="market-tab" data-category="commodities">Commodities</button>
+            <button class="market-tab" data-category="bonds">Bonds</button>
           </div>
 
-          <div class="price-line">
-            <strong id="current-price">—</strong>
-            <span id="price-change" class="price-change neutral">—</span>
+          <div class="search-wrap">
+            <span class="search-icon">⌕</span>
+            <input id="instrument-search" type="search" placeholder="Search instruments...">
           </div>
 
-          <div class="instrument-subtitle" id="instrument-subtitle">
-            Bitcoin / TetherUS · Binance
+          <div class="watchlist-label">
+            <span>INSTRUMENT</span>
+            <span>LAST PRICE</span>
           </div>
 
-        </div>
+          <div id="watchlist" class="watchlist"></div>
 
-        <div class="overview-stats">
-
-          <div class="overview-stat">
-            <span>24H HIGH</span>
-            <strong id="stat-high">—</strong>
+          <div class="watchlist-footer">
+            <span class="live-dot"></span>
+            <span>PUBLIC MARKET DATA</span>
           </div>
+        </aside>
 
-          <div class="overview-stat">
-            <span>24H LOW</span>
-            <strong id="stat-low">—</strong>
-          </div>
+        <section class="main-panel">
 
-          <div class="overview-stat">
-            <span>24H VOLUME</span>
-            <strong id="stat-volume">—</strong>
-          </div>
-
-          <div class="overview-stat">
-            <span>24H CHANGE</span>
-            <strong id="stat-change">—</strong>
-          </div>
-
-          <div class="overview-stat">
-            <span>BEST BID</span>
-            <strong id="stat-bid">—</strong>
-          </div>
-
-          <div class="overview-stat">
-            <span>BEST ASK</span>
-            <strong id="stat-ask">—</strong>
-          </div>
-
-        </div>
-
-      </section>
-
-      <!-- MAIN TERMINAL -->
-      <section class="terminal-grid">
-
-        <!-- CHART -->
-        <section class="chart-panel panel">
-
-          <div class="panel-header chart-header">
-
-            <div>
-              <div class="panel-kicker">PRICE ACTION / 01</div>
-
-              <h3>
-                Price Chart
-                <span class="live-label">LIVE</span>
-              </h3>
+          <div class="instrument-header">
+            <div class="instrument-title">
+              <div class="eyebrow" id="instrument-category">CRYPTOCURRENCY</div>
+              <h1 id="instrument-name">Bitcoin <span>BTC/USDT</span></h1>
+              <div class="instrument-subtitle" id="instrument-subtitle">Binance · Spot Market</div>
             </div>
 
-            <div class="chart-header-right">
-              <span id="chart-source">SOURCE: BINANCE PUBLIC API</span>
-              <span id="chart-updated">WAITING FOR DATA</span>
+            <div class="current-price">
+              <div id="current-price" class="price-large">Loading...</div>
+              <div id="price-change" class="price-change">Connecting to market data</div>
             </div>
-
           </div>
 
-          <!-- TIMEFRAMES -->
-          <div class="chart-toolbar">
+          <div class="key-stats">
+            <div class="key-stat">
+              <span>24H HIGH</span>
+              <strong id="stat-high">—</strong>
+            </div>
+            <div class="key-stat">
+              <span>24H LOW</span>
+              <strong id="stat-low">—</strong>
+            </div>
+            <div class="key-stat">
+              <span>24H VOLUME</span>
+              <strong id="stat-volume">—</strong>
+            </div>
+            <div class="key-stat">
+              <span>24H CHANGE</span>
+              <strong id="stat-change">—</strong>
+            </div>
+            <div class="key-stat">
+              <span>BEST BID</span>
+              <strong id="stat-bid">—</strong>
+            </div>
+            <div class="key-stat">
+              <span>BEST ASK</span>
+              <strong id="stat-ask">—</strong>
+            </div>
+          </div>
 
-            <div class="timeframes" id="timeframes">
+          <section class="chart-panel">
+            <div class="chart-toolbar">
+              <div class="chart-title">
+                <span>PRICE CHART</span>
+                <span class="chart-live"><i></i> LIVE</span>
+              </div>
 
-              <button data-interval="1m">1m</button>
-              <button data-interval="5m">5m</button>
-              <button data-interval="15m">15m</button>
-              <button data-interval="1h">1H</button>
-              <button data-interval="4h">4H</button>
-              <button class="active" data-interval="1d">1D</button>
-              <button data-interval="1w">1W</button>
-
+              <div class="timeframes" id="timeframes">
+                <button data-interval="1m">1m</button>
+                <button data-interval="5m">5m</button>
+                <button data-interval="15m">15m</button>
+                <button data-interval="1h">1H</button>
+                <button data-interval="4h">4H</button>
+                <button data-interval="1d" class="active">1D</button>
+                <button data-interval="1w">1W</button>
+              </div>
             </div>
 
             <div class="chart-legend">
-              <span>
-                <i class="legend-candle"></i>
-                PRICE
-              </span>
-
-              <span>
-                <i class="legend-volume"></i>
-                VOLUME
-              </span>
+              <span id="chart-instrument">BTC/USDT</span>
+              <span id="chart-ohlc">O — H — L — C —</span>
             </div>
 
-          </div>
+            <div id="price-chart" class="price-chart"></div>
+            <div id="tradingview-chart" class="tradingview-chart hidden"></div>
 
-          <div class="chart-instrument-line">
-            <strong id="chart-instrument">BTCUSDT</strong>
-            <span id="chart-ohlc">O — H — L — C —</span>
-          </div>
-
-          <!-- CHART CONTAINERS -->
-          <div id="price-chart" class="price-chart"></div>
-
-          <div id="tradingview-chart" class="tradingview-chart hidden"></div>
-
-          <div class="chart-footer">
-            <span id="chart-status">Waiting for market data…</span>
-            <span id="detail-updated">UPDATED —</span>
-          </div>
-
-        </section>
-
-        <!-- RIGHT SIDEBAR -->
-        <aside class="side-column">
-
-          <!-- WATCHLIST -->
-          <section class="panel instrument-panel">
-
-            <div class="panel-header">
-
-              <div>
-                <div class="panel-kicker">INSTRUMENTS / 02</div>
-                <h3>Watchlist</h3>
-              </div>
-
-              <span class="panel-index">01—11</span>
-
+            <div class="chart-footer">
+              <span id="chart-source">SOURCE: BINANCE PUBLIC API</span>
+              <span id="chart-updated">WAITING FOR DATA</span>
             </div>
-
-            <div class="search-wrap">
-
-              <input
-                id="instrument-search"
-                type="search"
-                placeholder="Search instruments…"
-                autocomplete="off"
-              >
-
-              <span class="search-icon">⌕</span>
-
-            </div>
-
-            <div id="watchlist" class="watchlist"></div>
-
           </section>
 
-          <!-- TECHNICAL INDICATORS -->
-          <section class="panel indicator-panel">
-
-            <div class="panel-header">
-
-              <div>
-                <div class="panel-kicker">TECHNICAL ANALYSIS / 03</div>
-                <h3>Indicators</h3>
+          <section class="lower-grid">
+            <div class="lower-panel volume-panel">
+              <div class="panel-heading">
+                <span>TRADING VOLUME</span>
+                <span class="muted">24H / CHART</span>
               </div>
-
+              <div id="volume-chart" class="volume-chart"></div>
             </div>
 
-            <div class="indicator-row">
-              <div>
-                <strong>RSI (14)</strong>
-                <small>Relative strength index</small>
+            <div class="lower-panel orderbook-panel">
+              <div class="panel-heading">
+                <span>ORDER BOOK</span>
+                <span class="muted">TOP LEVELS</span>
               </div>
-              <b id="indicator-rsi">—</b>
+              <div class="orderbook-head">
+                <span>PRICE (USDT)</span>
+                <span>AMOUNT</span>
+                <span>TOTAL</span>
+              </div>
+              <div id="orderbook-asks" class="orderbook-list"></div>
+              <div id="orderbook-spread" class="orderbook-spread">Spread: —</div>
+              <div id="orderbook-bids" class="orderbook-list"></div>
             </div>
+          </section>
 
-            <div class="indicator-row">
-              <div>
-                <strong>EMA (20)</strong>
+          <section class="lower-panel indicators-panel">
+            <div class="panel-heading">
+              <span>TECHNICAL INDICATORS</span>
+              <span class="muted">CALCULATED FROM LOADED CANDLES</span>
+            </div>
+            <div class="indicator-grid">
+              <div class="indicator-item">
+                <span>RSI (14)</span>
+                <strong id="indicator-rsi">—</strong>
+                <small id="indicator-rsi-label">Waiting for candles</small>
+              </div>
+              <div class="indicator-item">
+                <span>EMA (20)</span>
+                <strong id="indicator-ema">—</strong>
                 <small>Exponential moving average</small>
               </div>
-              <b id="indicator-ema">—</b>
-            </div>
-
-            <div class="indicator-row">
-              <div>
-                <strong>EMA (50)</strong>
+              <div class="indicator-item">
+                <span>EMA (50)</span>
+                <strong id="indicator-ema50">—</strong>
                 <small>Exponential moving average</small>
               </div>
-              <b id="indicator-ema50">—</b>
-            </div>
-
-            <div class="indicator-row">
-              <div>
-                <strong>VOLATILITY</strong>
+              <div class="indicator-item">
+                <span>VOLATILITY</span>
+                <strong id="indicator-volatility">—</strong>
                 <small>Based on loaded candles</small>
               </div>
-              <b id="indicator-volatility">—</b>
             </div>
-
-            <div class="indicator-note" id="indicator-note">
-              Calculated from loaded candles.
-            </div>
-
           </section>
 
+        </section>
+
+        <aside class="details-panel">
+          <div class="panel-heading">
+            <span>MARKET STATISTICS</span>
+            <span class="muted">02</span>
+          </div>
+
+          <div class="details-block">
+            <div class="details-title">PRICE INFORMATION</div>
+            <div class="detail-row"><span>Last price</span><strong id="detail-last">—</strong></div>
+            <div class="detail-row"><span>24h change</span><strong id="detail-change">—</strong></div>
+            <div class="detail-row"><span>24h high</span><strong id="detail-high">—</strong></div>
+            <div class="detail-row"><span>24h low</span><strong id="detail-low">—</strong></div>
+            <div class="detail-row"><span>Open price</span><strong id="detail-open">—</strong></div>
+          </div>
+
+          <div class="details-block">
+            <div class="details-title">VOLUME & LIQUIDITY</div>
+            <div class="detail-row"><span>Base volume</span><strong id="detail-base-volume">—</strong></div>
+            <div class="detail-row"><span>Quote volume</span><strong id="detail-quote-volume">—</strong></div>
+            <div class="detail-row"><span>Best bid</span><strong id="detail-bid">—</strong></div>
+            <div class="detail-row"><span>Best ask</span><strong id="detail-ask">—</strong></div>
+            <div class="detail-row"><span>Spread</span><strong id="detail-spread">—</strong></div>
+          </div>
+
+          <div class="details-block">
+            <div class="details-title">DATA SOURCE</div>
+            <div class="source-card">
+              <span class="source-indicator"></span>
+              <div>
+                <strong id="data-source">Binance Public API</strong>
+                <small id="data-source-status">Connecting...</small>
+              </div>
+            </div>
+            <div class="detail-row"><span>Last update</span><strong id="detail-updated">—</strong></div>
+            <div class="detail-row"><span>Selected interval</span><strong id="detail-interval">1D</strong></div>
+          </div>
+
+          <div class="disclaimer">
+            Market information is provided for analytical and educational purposes. Data availability and delays depend on the source.
+          </div>
         </aside>
 
-      </section>
+      </div>
 
-      <!-- LOWER DATA PANELS -->
-      <section class="lower-grid">
-
-        <!-- VOLUME -->
-        <section class="panel volume-panel">
-
-          <div class="panel-header">
-
-            <div>
-              <div class="panel-kicker">MARKET ACTIVITY / 04</div>
-              <h3>Trading Volume</h3>
-            </div>
-
-            <span class="panel-index">24H / CHART</span>
-
-          </div>
-
-          <div id="volume-chart" class="volume-chart"></div>
-
-          <div class="volume-caption">
-            <span>VOLUME HISTORY</span>
-            <span id="volume-summary">—</span>
-          </div>
-
-        </section>
-
-        <!-- ORDER BOOK -->
-        <section class="panel orderbook-panel">
-
-          <div class="panel-header">
-
-            <div>
-              <div class="panel-kicker">MARKET DEPTH / 05</div>
-              <h3>Order Book</h3>
-            </div>
-
-            <span class="panel-index">TOP LEVELS</span>
-
-          </div>
-
-          <div class="book-heading">
-            <span>PRICE (USDT)</span>
-            <span>AMOUNT</span>
-            <span>TOTAL</span>
-          </div>
-
-          <div class="book-label ask-label">ASK ORDERS</div>
-
-          <div id="orderbook-asks" class="book-list"></div>
-
-          <div class="book-spread">
-            <span>SPREAD</span>
-            <strong id="orderbook-spread">—</strong>
-          </div>
-
-          <div class="book-label bid-label">BID ORDERS</div>
-
-          <div id="orderbook-bids" class="book-list"></div>
-
-        </section>
-
-        <!-- STATISTICS -->
-        <section class="panel statistics-panel">
-
-          <div class="panel-header">
-
-            <div>
-              <div class="panel-kicker">MARKET STATISTICS / 06</div>
-              <h3>Price Information</h3>
-            </div>
-
-          </div>
-
-          <div class="statistics-group">
-
-            <div class="statistics-group-title">
-              PRICE INFORMATION
-            </div>
-
-            <div class="data-row">
-              <span>Last price</span>
-              <strong id="detail-last">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>24h change</span>
-              <strong id="detail-change">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>24h high</span>
-              <strong id="detail-high">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>24h low</span>
-              <strong id="detail-low">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>Open price</span>
-              <strong id="detail-open">—</strong>
-            </div>
-
-          </div>
-
-          <div class="statistics-group">
-
-            <div class="statistics-group-title">
-              VOLUME &amp; LIQUIDITY
-            </div>
-
-            <div class="data-row">
-              <span>Base volume</span>
-              <strong id="detail-base-volume">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>Quote volume</span>
-              <strong id="detail-quote-volume">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>Best bid</span>
-              <strong id="detail-bid">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>Best ask</span>
-              <strong id="detail-ask">—</strong>
-            </div>
-
-            <div class="data-row">
-              <span>Spread</span>
-              <strong id="detail-spread">—</strong>
-            </div>
-
-          </div>
-
-          <div class="statistics-source" id="statistics-source">
-            SOURCE: WAITING FOR DATA
-          </div>
-
-        </section>
-
-      </section>
-
-      <!-- MARKET TABLE -->
-      <section class="panel market-table-panel">
-
-        <div class="panel-header">
-
+      <section class="market-table-section">
+        <div class="table-heading">
           <div>
-            <div class="panel-kicker">GLOBAL MARKET / 07</div>
-            <h3>Market Overview</h3>
+            <div class="eyebrow">GLOBAL MARKETS</div>
+            <h2>Market Watch</h2>
           </div>
-
-          <span class="panel-index">SELECTED ASSET CLASS</span>
-
+          <span class="table-note">LIVE DATA WHERE AVAILABLE</span>
         </div>
 
         <div class="table-scroll">
-
-          <table class="market-table">
-
+          <table>
             <thead>
               <tr>
                 <th>INSTRUMENT</th>
-                <th>SYMBOL</th>
+                <th>MARKET</th>
                 <th>LAST PRICE</th>
                 <th>24H CHANGE</th>
                 <th>24H HIGH</th>
                 <th>24H LOW</th>
-                <th>VOLUME</th>
-                <th>DATA</th>
+                <th>24H VOLUME</th>
               </tr>
             </thead>
-
             <tbody id="market-table-body">
-              <tr>
-                <td colspan="8" class="empty-row">
-                  Loading market instruments…
-                </td>
-              </tr>
+              <tr><td colspan="7" class="empty-row">Loading market data...</td></tr>
             </tbody>
-
           </table>
-
         </div>
-
       </section>
 
-      <!-- DATA CONNECTION STATUS -->
-      <div class="error-strip" id="error-strip">
-
-        <span class="error-indicator"></span>
-
-        <span id="error-message">
-          Initializing market data connection…
-        </span>
-
-      </div>
+      <footer class="footer">
+        <span>THE MONETARY ARCHIVE</span>
+        <span>INDEPENDENT MARKET DATA TERMINAL</span>
+        <span id="footer-time">—</span>
+      </footer>
 
     </main>
-
-    <!-- FOOTER -->
-    <footer class="footer">
-
-      <div>
-        THE MONETARY ARCHIVE
-        <span>© 2026</span>
-      </div>
-
-      <div>
-        MARKET DATA IS PROVIDED BY THIRD-PARTY SOURCES
-      </div>
-
-      <div id="footer-time">
-        UTC —
-      </div>
-
-    </footer>
-
   </div>
-
-  <!-- ONLY TWO APPLICATION SCRIPTS -->
-  <script src="./config.js"></script>
-  <script src="./app.js"></script>
-
 </body>
 </html>
