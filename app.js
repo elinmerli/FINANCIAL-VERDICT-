@@ -1,47 +1,51 @@
+
 "use strict";
 
 (() => {
-  const CONFIG = window.MA_CONFIG;
-
-  if (!CONFIG) {
-    console.error("MA_CONFIG was not loaded.");
+  const CFG = window.MA_CONFIG;
+  if (!CFG) {
+    console.error("The Monetary Archive: config.js was not loaded.");
     return;
   }
 
   const $ = (id) => document.getElementById(id);
 
   const state = {
-    category: CONFIG.defaultCategory,
-    symbol: CONFIG.defaultSymbol,
-    interval: CONFIG.defaultInterval,
+    category: CFG.defaultCategory,
+    symbol: CFG.defaultSymbol,
+    interval: CFG.defaultInterval,
+    search: "",
+    quotes: new Map(),
+    selectedQuote: null,
     candles: [],
-    quote: null,
-    orderBook: null,
     chart: null,
     candleSeries: null,
-    volumeSeries: null,
     volumeChart: null,
-    volumeHistogram: null,
+    volumeSeries: null,
+    requestId: 0,
     refreshTimer: null,
-    resizeObserver: null,
-    requestNumber: 0,
-    activeBinanceBase: CONFIG.binanceBases[0],
-    chartReady: false
+    chartResizeObserver: null,
+    loading: false
   };
 
-  const number = (value, digits = 2) => {
+  const number = (value) => {
     const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
-
-    return n.toLocaleString("en-US", {
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits
-    });
+    return Number.isFinite(n) ? n : null;
   };
 
-  const compact = (value) => {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
+  const formatPrice = (value) => {
+    const n = number(value);
+    if (n === null) return "—";
+
+    return new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: n >= 1000 ? 2 : n >= 1 ? 2 : 4,
+      maximumFractionDigits: n >= 1000 ? 2 : n >= 1 ? 2 : 8
+    }).format(n);
+  };
+
+  const formatCompact = (value) => {
+    const n = number(value);
+    if (n === null) return "—";
 
     return new Intl.NumberFormat("en-US", {
       notation: "compact",
@@ -49,1027 +53,854 @@
     }).format(n);
   };
 
-  const signedPercent = (value) => {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
-
+  const formatPercent = (value) => {
+    const n = number(value);
+    if (n === null) return "—";
     return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
   };
 
+  const formatTime = (date = new Date()) =>
+    date.toLocaleTimeString("en-GB", { hour12: false });
+
   const setText = (id, value) => {
     const el = $(id);
-    if (el) el.textContent = value == null ? "—" : String(value);
+    if (el) el.textContent = value;
   };
 
-  const setClass = (id, className) => {
-    const el = $(id);
-    if (el) el.className = className;
-  };
-
-  const selectedInstrument = () => {
-    const group = CONFIG.categories[state.category];
-    return group.instruments.find(item => item.symbol === state.symbol)
-      || group.instruments[0];
-  };
-
-  const isCrypto = () => state.category === "crypto";
-
-  function setMessage(message, type = "") {
-    const strip = $("error-strip");
-    if (strip) strip.className = `error-strip ${type}`;
-
-    setText("error-message", message);
-  }
-
-  function setConnection(status, color) {
-    const el = $("connection-indicator");
+  const setTone = (el, value) => {
     if (!el) return;
+    el.classList.remove("positive", "negative");
+    const n = number(value);
+    if (n === null) return;
+    el.classList.add(n >= 0 ? "positive" : "negative");
+  };
 
-    el.textContent = status;
-    el.style.color = color || "var(--gold)";
-  }
+  const escapeHTML = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
 
-  function updateClock() {
-    const now = new Date();
+  const currentCategory = () => CFG.categories[state.category];
 
-    setText(
-      "market-clock",
-      now.toISOString().slice(11, 19) + " UTC"
-    );
+  const allCurrentInstruments = () =>
+    currentCategory()?.instruments || [];
 
-    setText(
-      "current-date",
-      now.toISOString().slice(0, 10)
-    );
+  const selectedInstrument = () =>
+    allCurrentInstruments().find((item) => item.symbol === state.symbol) ||
+    allCurrentInstruments()[0] ||
+    null;
 
-    setText(
-      "footer-time",
-      "UTC " + now.toISOString().slice(11, 19)
-    );
-  }
-
-  function clearStats(message = "—") {
-    const ids = [
-      "current-price", "price-change",
-      "stat-high", "stat-low", "stat-volume",
-      "stat-change", "stat-bid", "stat-ask",
-      "detail-last", "detail-change", "detail-high",
-      "detail-low", "detail-open", "detail-base-volume",
-      "detail-quote-volume", "detail-bid", "detail-ask",
-      "detail-spread", "indicator-rsi", "indicator-ema",
-      "indicator-ema50", "indicator-volatility",
-      "orderbook-spread", "volume-summary"
-    ];
-
-    ids.forEach(id => setText(id, message));
-
-    ["orderbook-asks", "orderbook-bids"].forEach(id => {
-      const el = $(id);
-      if (el) el.replaceChildren();
-    });
-  }
-
-  function setInstrumentHeader() {
-    const instrument = selectedInstrument();
-
-    setText("instrument-category", CONFIG.categories[state.category].title);
-    setText("instrument-name", instrument.name);
-    setText("instrument-symbol", instrument.symbol);
-    setText("instrument-subtitle", `${instrument.name} · ${instrument.symbol}`);
-    setText("chart-instrument", instrument.symbol);
-
-    if (state.category === "crypto") {
-      setText("chart-source", "SOURCE: BINANCE PUBLIC API");
-      setText("statistics-source", "SOURCE: BINANCE SPOT API");
-    } else {
-      setText("chart-source", "SOURCE: TRADINGVIEW");
-      setText("statistics-source", "LIVE STATISTICS NOT AVAILABLE FROM THIS EMBED");
-    }
-  }
-
-  function updateActiveButtons() {
-    document.querySelectorAll("[data-category]").forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.category === state.category
-      );
-    });
-
-    document.querySelectorAll("[data-interval]").forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.interval === state.interval
-      );
-    });
-  }
-
-  function makeUrl(base, endpoint, params = {}) {
-    const url = new URL(`${base}/${endpoint}`);
-
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null) {
-        url.searchParams.set(key, String(value));
-      }
-    });
-
-    return url.toString();
-  }
-
-  async function fetchJson(url, timeout = 10000) {
+  async function fetchJSON(url, timeout = 10000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
 
     try {
       const response = await fetch(url, {
         method: "GET",
-        mode: "cors",
         cache: "no-store",
-        signal: controller.signal,
-        headers: { "Accept": "application/json" }
+        signal: controller.signal
       });
 
-      const text = await response.text();
-
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error(`Invalid JSON response (HTTP ${response.status})`);
-      }
-
       if (!response.ok) {
-        const message = data && data.msg ? data.msg : response.statusText;
-        throw new Error(`HTTP ${response.status}: ${message}`);
+        throw new Error(`HTTP ${response.status}`);
       }
 
-      if (data && data.code && Number(data.code) < 0) {
-        throw new Error(data.msg || `API error ${data.code}`);
-      }
-
-      return data;
+      return await response.json();
     } catch (error) {
       if (error.name === "AbortError") {
         throw new Error("Request timed out");
       }
-
-      if (error instanceof TypeError) {
-        throw new Error("Network/CORS error: browser could not reach API");
-      }
-
       throw error;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function binanceRequest(endpoint, params = {}) {
-    const failures = [];
+  async function binance(path) {
+    let lastError = null;
 
-    const bases = [
-      state.activeBinanceBase,
-      ...CONFIG.binanceBases.filter(base => base !== state.activeBinanceBase)
-    ];
-
-    for (const base of bases) {
+    for (const base of CFG.binanceBases) {
       try {
-        const url = makeUrl(base, endpoint, params);
-        const result = await fetchJson(url);
-
-        state.activeBinanceBase = base;
-        return result;
+        return await fetchJSON(`${base}/${path}`);
       } catch (error) {
-        failures.push(`${base}: ${error.message}`);
+        lastError = error;
       }
     }
 
-    throw new Error(
-      "All Binance endpoints failed. " + failures.join(" | ")
-    );
+    throw lastError || new Error("All Binance endpoints failed");
   }
 
-  async function loadCryptoQuote(symbol) {
-    const data = await binanceRequest("ticker/24hr", { symbol });
-
-    const price = Number(data.lastPrice);
-    const change = Number(data.priceChangePercent);
-
-    if (!Number.isFinite(price)) {
-      throw new Error("Binance returned an invalid last price");
+  function showStatus(message, isError = false) {
+    setText("market-status", message);
+    const el = $("market-status");
+    if (el) {
+      el.style.color = isError ? "var(--red)" : "";
     }
-
-    state.quote = data;
-    renderQuote(data);
-
-    return data;
   }
 
-  function renderQuote(data) {
-    const price = Number(data.lastPrice);
-    const change = Number(data.priceChangePercent);
-    const high = Number(data.highPrice);
-    const low = Number(data.lowPrice);
-    const open = Number(data.openPrice);
-    const baseVolume = Number(data.volume);
-    const quoteVolume = Number(data.quoteVolume);
-
-    setText("current-price", number(price, 2));
-
-    setText("price-change", signedPercent(change));
-    setClass(
-      "price-change",
-      `price-change ${change > 0 ? "positive" : change < 0 ? "negative" : "neutral"}`
-    );
-
-    setText("stat-high", number(high, 2));
-    setText("stat-low", number(low, 2));
-    setText("stat-volume", compact(quoteVolume));
-    setText("stat-change", signedPercent(change));
-
-    setText("detail-last", number(price, 4));
-    setText("detail-change", signedPercent(change));
-    setText("detail-high", number(high, 4));
-    setText("detail-low", number(low, 4));
-    setText("detail-open", number(open, 4));
-    setText("detail-base-volume", compact(baseVolume));
-    setText("detail-quote-volume", compact(quoteVolume));
-
-    setText("volume-summary", compact(quoteVolume) + " USDT");
-
-    setText("global-data-status", "LIVE DATA");
-    setText("last-updated", "Quote updated " + new Date().toLocaleTimeString());
-    setText("detail-updated", "UPDATED " + new Date().toLocaleTimeString());
-
-    setConnection("CONNECTED", "var(--green)");
+  function updateClock() {
+    const now = new Date();
+    setText("clock", formatTime(now));
+    setText("footer-time", now.toLocaleString("en-GB"));
   }
 
-  async function loadCryptoCandles(symbol, interval) {
-    const data = await binanceRequest("klines", {
-      symbol,
-      interval: CONFIG.intervals[interval] || "1d",
-      limit: 300
-    });
-
-    if (!Array.isArray(data) || data.length === 0) {
-      throw new Error("Binance returned no candlesticks");
-    }
-
-    const candles = data.map(row => ({
-      time: Math.floor(Number(row[0]) / 1000),
-      open: Number(row[1]),
-      high: Number(row[2]),
-      low: Number(row[3]),
-      close: Number(row[4]),
-      volume: Number(row[5])
-    })).filter(candle =>
-      Number.isFinite(candle.time) &&
-      Number.isFinite(candle.open) &&
-      Number.isFinite(candle.high) &&
-      Number.isFinite(candle.low) &&
-      Number.isFinite(candle.close)
-    );
-
-    if (candles.length < 2) {
-      throw new Error("Not enough valid candles returned");
-    }
-
-    state.candles = candles;
-
-    renderCandles(candles);
-    calculateIndicators(candles);
-    renderOhlc(candles[candles.length - 1]);
-
-    setText("chart-status", `Loaded ${candles.length} candles · Binance`);
-    setText("chart-updated", "UPDATED " + new Date().toLocaleTimeString());
-
-    return candles;
+  function setSource(source, status) {
+    setText("data-source", source);
+    setText("data-source-status", status);
   }
 
-  async function loadCryptoBook(symbol) {
-    const data = await binanceRequest("depth", {
-      symbol,
-      limit: 10
-    });
-
-    if (!data || !Array.isArray(data.bids) || !Array.isArray(data.asks)) {
-      throw new Error("Invalid order book response");
-    }
-
-    state.orderBook = data;
-    renderOrderBook(data);
-
-    return data;
-  }
-
-  function renderOhlc(candle) {
-    setText(
-      "chart-ohlc",
-      `O ${number(candle.open, 2)}  H ${number(candle.high, 2)}  L ${number(candle.low, 2)}  C ${number(candle.close, 2)}`
-    );
-  }
-
-  function createCharts() {
-    if (!window.LightweightCharts) {
-      setMessage("Chart library did not load. Check internet access.", "error");
-      return false;
-    }
-
-    const priceElement = $("price-chart");
-    const volumeElement = $("volume-chart");
-
-    if (!priceElement || !volumeElement) return false;
-
-    if (state.chart) {
-      state.chart.remove();
-      state.chart = null;
-    }
-
-    if (state.volumeChart) {
-      state.volumeChart.remove();
-      state.volumeChart = null;
-    }
-
-    const commonOptions = {
-      layout: {
-        background: { color: "#10100f" },
-        textColor: "#898579",
-        fontFamily: "DM Mono, monospace",
-        fontSize: 10
-      },
-      grid: {
-        vertLines: { color: "#1d1c18" },
-        horzLines: { color: "#1d1c18" }
-      },
-      rightPriceScale: {
-        borderColor: "#292720",
-        scaleMargins: { top: 0.12, bottom: 0.12 }
-      },
-      timeScale: {
-        borderColor: "#292720",
-        timeVisible: true,
-        secondsVisible: false
-      },
-      crosshair: {
-        vertLine: { color: "#8f7950", width: 1, style: 2 },
-        horzLine: { color: "#8f7950", width: 1, style: 2 }
-      },
-      handleScroll: true,
-      handleScale: true
-    };
-
-    state.chart = LightweightCharts.createChart(priceElement, {
-      ...commonOptions,
-      width: priceElement.clientWidth,
-      height: priceElement.clientHeight
-    });
-
-    state.candleSeries = state.chart.addCandlestickSeries({
-      upColor: "#63b58b",
-      downColor: "#d47770",
-      borderUpColor: "#63b58b",
-      borderDownColor: "#d47770",
-      wickUpColor: "#63b58b",
-      wickDownColor: "#d47770",
-      priceLineColor: "#c8a96a"
-    });
-
-    state.volumeChart = LightweightCharts.createChart(volumeElement, {
-      ...commonOptions,
-      width: volumeElement.clientWidth,
-      height: volumeElement.clientHeight,
-      rightPriceScale: {
-        borderColor: "#292720",
-        scaleMargins: { top: 0.08, bottom: 0.05 }
-      }
-    });
-
-    state.volumeHistogram = state.volumeChart.addHistogramSeries({
-      priceFormat: { type: "volume" },
-      priceScaleId: "",
-      lastValueVisible: false,
-      priceLineVisible: false
-    });
-
-    state.volumeChart.priceScale("").applyOptions({
-      scaleMargins: { top: 0.08, bottom: 0 }
-    });
-
-    state.chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
-      if (range && state.volumeChart) {
-        state.volumeChart.timeScale().setVisibleLogicalRange(range);
-      }
-    });
-
-    state.volumeChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
-      if (range && state.chart) {
-        state.chart.timeScale().setVisibleLogicalRange(range);
-      }
-    });
-
-    if (state.resizeObserver) {
-      state.resizeObserver.disconnect();
-    }
-
-    state.resizeObserver = new ResizeObserver(() => {
-      if (!state.chart || !state.volumeChart) return;
-
-      state.chart.applyOptions({
-        width: priceElement.clientWidth,
-        height: priceElement.clientHeight
-      });
-
-      state.volumeChart.applyOptions({
-        width: volumeElement.clientWidth,
-        height: volumeElement.clientHeight
-      });
-    });
-
-    state.resizeObserver.observe(priceElement);
-    state.resizeObserver.observe(volumeElement);
-
-    state.chartReady = true;
-    return true;
-  }
-
-  function renderCandles(candles) {
-    if (!$("price-chart")) return;
-
-    $("price-chart").classList.remove("hidden");
-    $("tradingview-chart").classList.add("hidden");
-
-    if (!state.chart || !state.candleSeries) {
-      if (!createCharts()) return;
-    }
-
-    const chartData = candles.map(candle => ({
-      time: candle.time,
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close
-    }));
-
-    const volumeData = candles.map(candle => ({
-      time: candle.time,
-      value: candle.volume,
-      color: candle.close >= candle.open
-        ? "rgba(99,181,139,.48)"
-        : "rgba(212,119,112,.48)"
-    }));
-
-    state.candleSeries.setData(chartData);
-    state.volumeHistogram.setData(volumeData);
-
-    state.chart.timeScale().fitContent();
-    state.volumeChart.timeScale().fitContent();
-  }
-
-  function renderOrderBook(book) {
-    const asksElement = $("orderbook-asks");
-    const bidsElement = $("orderbook-bids");
-
-    if (!asksElement || !bidsElement) return;
-
-    asksElement.replaceChildren();
-    bidsElement.replaceChildren();
-
-    const asks = book.asks.slice(0, 5).reverse();
-    const bids = book.bids.slice(0, 5);
-
-    let askTotal = 0;
-    asks.forEach(item => askTotal += Number(item[1]));
-
-    let bidTotal = 0;
-    bids.forEach(item => bidTotal += Number(item[1]));
-
-    const maxTotal = Math.max(askTotal, bidTotal, 1);
-
-    let cumulativeAsk = 0;
-
-    asks.forEach(([price, amount]) => {
-      cumulativeAsk += Number(amount);
-
-      asksElement.appendChild(
-        createBookRow(
-          price,
-          amount,
-          cumulativeAsk,
-          cumulativeAsk / maxTotal * 100,
-          "ask"
-        )
+  function renderTabs() {
+    document.querySelectorAll(".market-tab").forEach((button) => {
+      button.classList.toggle(
+        "active",
+        button.dataset.category === state.category
       );
     });
+  }
 
-    let cumulativeBid = 0;
-
-    bids.forEach(([price, amount]) => {
-      cumulativeBid += Number(amount);
-
-      bidsElement.appendChild(
-        createBookRow(
-          price,
-          amount,
-          cumulativeBid,
-          cumulativeBid / maxTotal * 100,
-          "bid"
-        )
+  function renderTimeframes() {
+    document.querySelectorAll("#timeframes button").forEach((button) => {
+      button.classList.toggle(
+        "active",
+        button.dataset.interval === state.interval
       );
     });
-
-    const bestBid = Number(book.bids[0][0]);
-    const bestAsk = Number(book.asks[0][0]);
-    const spread = bestAsk - bestBid;
-
-    setText("stat-bid", number(bestBid, 2));
-    setText("stat-ask", number(bestAsk, 2));
-    setText("detail-bid", number(bestBid, 4));
-    setText("detail-ask", number(bestAsk, 4));
-    setText("detail-spread", number(spread, 6));
-    setText("orderbook-spread", number(spread, 4));
+    setText("detail-interval", state.interval.toUpperCase());
   }
 
-  function createBookRow(price, amount, total, width, type) {
-    const row = document.createElement("div");
-    row.className = `book-row ${type}`;
+  function renderInstrumentHeader(instrument) {
+    if (!instrument) return;
 
-    const depth = document.createElement("div");
-    depth.className = "book-depth";
-    depth.style.width = `${Math.max(0, Math.min(100, width))}%`;
-
-    const priceEl = document.createElement("span");
-    priceEl.className = "book-price";
-    priceEl.textContent = number(price, 2);
-
-    const amountEl = document.createElement("span");
-    amountEl.textContent = number(amount, 4);
-
-    const totalEl = document.createElement("span");
-    totalEl.textContent = number(total, 4);
-
-    row.append(depth, priceEl, amountEl, totalEl);
-    return row;
-  }
-
-  function ema(values, period) {
-    if (values.length < period) return null;
-
-    const multiplier = 2 / (period + 1);
-    let result = values.slice(0, period)
-      .reduce((sum, value) => sum + value, 0) / period;
-
-    for (let i = period; i < values.length; i++) {
-      result = (values[i] - result) * multiplier + result;
-    }
-
-    return result;
-  }
-
-  function rsi(values, period = 14) {
-    if (values.length <= period) return null;
-
-    let gains = 0;
-    let losses = 0;
-
-    for (let i = 1; i <= period; i++) {
-      const change = values[i] - values[i - 1];
-
-      if (change >= 0) gains += change;
-      else losses -= change;
-    }
-
-    let averageGain = gains / period;
-    let averageLoss = losses / period;
-
-    for (let i = period + 1; i < values.length; i++) {
-      const change = values[i] - values[i - 1];
-      const gain = Math.max(change, 0);
-      const loss = Math.max(-change, 0);
-
-      averageGain = ((averageGain * (period - 1)) + gain) / period;
-      averageLoss = ((averageLoss * (period - 1)) + loss) / period;
-    }
-
-    if (averageLoss === 0) return 100;
-
-    const rs = averageGain / averageLoss;
-    return 100 - (100 / (1 + rs));
-  }
-
-  function calculateIndicators(candles) {
-    const closes = candles.map(candle => candle.close);
-
-    const rsiValue = rsi(closes, 14);
-    const ema20 = ema(closes, 20);
-    const ema50 = ema(closes, 50);
-
-    const returns = [];
-
-    for (let i = 1; i < closes.length; i++) {
-      if (closes[i - 1] !== 0) {
-        returns.push((closes[i] - closes[i - 1]) / closes[i - 1]);
-      }
-    }
-
-    let volatility = null;
-
-    if (returns.length > 1) {
-      const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
-      const variance = returns.reduce(
-        (sum, value) => sum + Math.pow(value - mean, 2),
-        0
-      ) / (returns.length - 1);
-
-      volatility = Math.sqrt(variance) * 100;
-    }
-
-    setText("indicator-rsi", rsiValue === null ? "Insufficient candles" : number(rsiValue, 2));
-    setText("indicator-ema", ema20 === null ? "Insufficient candles" : number(ema20, 2));
-    setText("indicator-ema50", ema50 === null ? "Insufficient candles" : number(ema50, 2));
-    setText("indicator-volatility", volatility === null ? "Insufficient candles" : number(volatility, 3) + "%");
-
+    setText("instrument-category", currentCategory().label);
     setText(
-      "indicator-note",
-      `Calculated from ${candles.length} loaded candles · RSI period 14`
+      "instrument-name",
+      `${instrument.name} ${instrument.ticker}`
     );
-  }
 
-  function showTradingView(instrument) {
-    const chartElement = $("price-chart");
-    const tvElement = $("tradingview-chart");
+    const subtitle = state.category === "crypto"
+      ? "Binance · Spot Market"
+      : "TradingView · Market Chart";
 
-    if (!chartElement || !tvElement) return;
-
-    chartElement.classList.add("hidden");
-    tvElement.classList.remove("hidden");
-    tvElement.replaceChildren();
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "tradingview-widget-container";
-    wrapper.style.width = "100%";
-    wrapper.style.height = "100%";
-
-    const widget = document.createElement("div");
-    widget.className = "tradingview-widget-container__widget";
-    widget.style.width = "100%";
-    widget.style.height = "100%";
-
-    const script = document.createElement("script");
-    script.type = "text/javascript";
-    script.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
-    script.async = true;
-
-    const config = {
-      autosize: true,
-      symbol: instrument.tv,
-      interval: state.interval === "1m" ? "1" :
-        state.interval === "5m" ? "5" :
-        state.interval === "15m" ? "15" :
-        state.interval === "1h" ? "60" :
-        state.interval === "4h" ? "240" :
-        state.interval === "1w" ? "W" : "D",
-      timezone: "Etc/UTC",
-      theme: "dark",
-      style: "1",
-      locale: "en",
-      backgroundColor: "#10100f",
-      gridColor: "rgba(200,169,106,0.08)",
-      hide_top_toolbar: false,
-      hide_legend: false,
-      save_image: false,
-      calendar: false,
-      hide_volume: false,
-      support_host: "https://www.tradingview.com"
-    };
-
-    script.textContent = JSON.stringify(config);
-
-    wrapper.append(widget, script);
-    tvElement.appendChild(wrapper);
-
-    setText("chart-status", "Chart provided by TradingView");
-    setText("chart-updated", "TRADINGVIEW EMBED");
-    setText("chart-ohlc", "OHLC statistics are not supplied by this embed");
-  }
-
-  function setUnavailable(message) {
-    setText("global-data-status", "DATA LIMITED");
-    setText("last-updated", message);
-    setText("chart-status", message);
-    setText("chart-updated", "NO CANDLE DATA");
-
-    setText("indicator-rsi", "—");
-    setText("indicator-ema", "—");
-    setText("indicator-ema50", "—");
-    setText("indicator-volatility", "—");
-    setText("indicator-note", "No candle data available for calculation.");
-
-    setMessage(message, "error");
-    setConnection("DATA ERROR", "var(--red)");
+    setText("instrument-subtitle", subtitle);
+    setText("chart-instrument", instrument.ticker);
   }
 
   function renderWatchlist() {
     const container = $("watchlist");
     if (!container) return;
 
-    const instruments = CONFIG.categories[state.category].instruments;
-    const search = ($("instrument-search")?.value || "").trim().toLowerCase();
+    const query = state.search.trim().toLowerCase();
 
-    container.replaceChildren();
+    const instruments = allCurrentInstruments().filter((item) => {
+      if (!query) return true;
+      return `${item.name} ${item.ticker} ${item.symbol}`
+        .toLowerCase()
+        .includes(query);
+    });
 
-    instruments
-      .filter(item =>
-        item.symbol.toLowerCase().includes(search) ||
-        item.name.toLowerCase().includes(search)
-      )
-      .forEach(item => {
-        const button = document.createElement("button");
-        button.className = "watch-item";
-        button.classList.toggle("selected", item.symbol === state.symbol);
+    if (!instruments.length) {
+      container.innerHTML =
+        '<div class="empty-row">No matching instruments</div>';
+      return;
+    }
 
-        const name = document.createElement("span");
-        name.className = "watch-name";
+    container.innerHTML = instruments.map((item) => {
+      const quote = state.quotes.get(item.symbol);
+      const active = item.symbol === state.symbol;
+      const price = quote ? formatPrice(quote.lastPrice) : "—";
+      const change = quote ? formatPercent(quote.priceChangePercent) : "—";
+      const changeClass = quote
+        ? (Number(quote.priceChangePercent) >= 0 ? "positive" : "negative")
+        : "";
 
-        const symbol = document.createElement("span");
-        symbol.className = "watch-symbol";
-        symbol.textContent = item.symbol;
+      return `
+        <button class="watch-item ${active ? "active" : ""}"
+                type="button"
+                data-symbol="${escapeHTML(item.symbol)}">
+          <span class="watch-symbol">
+            <strong>${escapeHTML(item.ticker)}</strong>
+            <small>${escapeHTML(item.name)}</small>
+          </span>
+          <span class="watch-price">
+            <strong>${price}</strong>
+            <small class="${changeClass}">${change}</small>
+          </span>
+        </button>
+      `;
+    }).join("");
+  }
 
-        const description = document.createElement("span");
-        description.className = "watch-description";
-        description.textContent = item.name;
+  function updateOverview() {
+    const btc = state.quotes.get("BTCUSDT");
+    const eth = state.quotes.get("ETHUSDT");
 
-        name.append(symbol, description);
+    setText("overview-btc", btc ? formatPrice(btc.lastPrice) : "—");
+    setText("overview-btc-change",
+      btc ? formatPercent(btc.priceChangePercent) : "Binance");
 
-        const values = document.createElement("span");
-        values.className = "watch-values";
+    setText("overview-eth", eth ? formatPrice(eth.lastPrice) : "—");
+    setText("overview-eth-change",
+      eth ? formatPercent(eth.priceChangePercent) : "Binance");
 
-        const price = document.createElement("span");
-        price.className = "watch-price";
-        price.textContent = item.symbol === state.symbol && state.quote
-          ? number(state.quote.lastPrice, 2)
-          : "—";
+    setTone($("overview-btc-change"), btc?.priceChangePercent);
+    setTone($("overview-eth-change"), eth?.priceChangePercent);
 
-        const change = document.createElement("span");
-        change.className = "watch-change";
-        change.textContent = item.symbol === state.symbol && state.quote
-          ? signedPercent(state.quote.priceChangePercent)
-          : "—";
+    setText("overview-sp", "TradingView");
+    setText("overview-nasdaq", "TradingView");
+    setText("overview-gold", "TradingView");
+  }
 
-        values.append(price, change);
-        button.append(name, values);
+  function renderQuote(quote, instrument) {
+    if (!quote || !instrument) return;
 
-        button.addEventListener("click", () => {
-          selectInstrument(item.symbol);
-        });
+    state.selectedQuote = quote;
 
-        container.appendChild(button);
+    const price = formatPrice(quote.lastPrice);
+    const change = number(quote.priceChangePercent);
+    const changeText = formatPercent(change);
+
+    setText("current-price", price);
+    setText("price-change", `${changeText} · 24H`);
+    setTone($("price-change"), change);
+
+    setText("stat-high", formatPrice(quote.highPrice));
+    setText("stat-low", formatPrice(quote.lowPrice));
+    setText("stat-volume", formatCompact(quote.quoteVolume));
+    setText("stat-change", changeText);
+    setText("stat-bid", formatPrice(quote.bidPrice));
+    setText("stat-ask", formatPrice(quote.askPrice));
+
+    setText("detail-last", price);
+    setText("detail-change", changeText);
+    setText("detail-high", formatPrice(quote.highPrice));
+    setText("detail-low", formatPrice(quote.lowPrice));
+    setText("detail-open", formatPrice(quote.openPrice));
+
+    setText("detail-base-volume", formatCompact(quote.volume));
+    setText("detail-quote-volume", formatCompact(quote.quoteVolume));
+    setText("detail-bid", formatPrice(quote.bidPrice));
+    setText("detail-ask", formatPrice(quote.askPrice));
+
+    const bid = number(quote.bidPrice);
+    const ask = number(quote.askPrice);
+    const spread = bid !== null && ask !== null ? ask - bid : null;
+
+    setText("detail-spread", spread === null ? "—" : formatPrice(spread));
+    setText("orderbook-spread",
+      spread === null ? "Spread: —" : `Spread: ${formatPrice(spread)} USDT`);
+
+    setText("chart-updated", `UPDATED ${formatTime()}`);
+    setText("detail-updated", formatTime());
+
+    setSource("Binance Public API", "Connected · Spot market");
+    showStatus("LIVE MARKET DATA");
+
+    const changeEl = $("stat-change");
+    setTone(changeEl, change);
+    setTone($("detail-change"), change);
+  }
+
+  function renderUnavailableQuote() {
+    setText("current-price", "Unavailable");
+    setText("price-change", "Numerical quote unavailable for this source");
+    [
+      "stat-high", "stat-low", "stat-volume", "stat-change",
+      "stat-bid", "stat-ask", "detail-last", "detail-change",
+      "detail-high", "detail-low", "detail-open", "detail-base-volume",
+      "detail-quote-volume", "detail-bid", "detail-ask",
+      "detail-spread"
+    ].forEach((id) => setText(id, "—"));
+
+    setText("orderbook-asks", "");
+    setText("orderbook-bids", "");
+    setText("orderbook-spread", "Order book unavailable for this market");
+    setText("chart-updated", "TRADINGVIEW CHART");
+    setText("chart-source", "SOURCE: TRADINGVIEW");
+    setText("detail-updated", "—");
+    setSource("TradingView", "Chart provider · Numerical quote not connected");
+    showStatus("CHART PROVIDER CONNECTED");
+  }
+
+  function createCharts() {
+    if (!window.LightweightCharts) {
+      showStatus("CHART LIBRARY FAILED TO LOAD", true);
+      return;
+    }
+
+    const priceEl = $("price-chart");
+    const volumeEl = $("volume-chart");
+    if (!priceEl || !volumeEl) return;
+
+    const commonOptions = {
+      layout: {
+        background: { color: "#0d0f10" },
+        textColor: "#85877f",
+        fontFamily: '"DM Mono", monospace'
+      },
+      grid: {
+        vertLines: { color: "#1d2021" },
+        horzLines: { color: "#1d2021" }
+      },
+      rightPriceScale: {
+        borderColor: "#272a2b"
+      },
+      timeScale: {
+        borderColor: "#272a2b",
+        timeVisible: true,
+        secondsVisible: false
+      },
+      crosshair: {
+        vertLine: { color: "#8e754e", width: 1, style: 2 },
+        horzLine: { color: "#8e754e", width: 1, style: 2 }
+      },
+      localization: {
+        priceFormatter: (value) => formatPrice(value)
+      },
+      handleScroll: true,
+      handleScale: true
+    };
+
+    state.chart = LightweightCharts.createChart(priceEl, {
+      ...commonOptions,
+      width: priceEl.clientWidth || 600,
+      height: priceEl.clientHeight || 490
+    });
+
+    state.candleSeries = state.chart.addCandlestickSeries({
+      upColor: "#64b995",
+      downColor: "#d47770",
+      borderUpColor: "#64b995",
+      borderDownColor: "#d47770",
+      wickUpColor: "#64b995",
+      wickDownColor: "#d47770"
+    });
+
+    state.volumeChart = LightweightCharts.createChart(volumeEl, {
+      ...commonOptions,
+      width: volumeEl.clientWidth || 300,
+      height: volumeEl.clientHeight || 150,
+      rightPriceScale: {
+        visible: false,
+        borderColor: "#272a2b"
+      },
+      timeScale: {
+        visible: false,
+        borderColor: "#272a2b"
+      }
+    });
+
+    state.volumeSeries = state.volumeChart.addHistogramSeries({
+      priceFormat: { type: "volume" },
+      priceScaleId: "",
+      lastValueVisible: false,
+      priceLineVisible: false
+    });
+
+    state.chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (range && state.volumeChart) {
+        state.volumeChart.timeScale().setVisibleLogicalRange(range);
+      }
+    });
+
+    if ("ResizeObserver" in window) {
+      state.chartResizeObserver = new ResizeObserver(() => {
+        if (state.chart && priceEl.clientWidth) {
+          state.chart.applyOptions({ width: priceEl.clientWidth });
+        }
+        if (state.volumeChart && volumeEl.clientWidth) {
+          state.volumeChart.applyOptions({ width: volumeEl.clientWidth });
+        }
       });
 
-    if (!container.children.length) {
-      const empty = document.createElement("div");
-      empty.className = "empty-row";
-      empty.textContent = "No matching instruments";
-      container.appendChild(empty);
+      state.chartResizeObserver.observe(priceEl);
+      state.chartResizeObserver.observe(volumeEl);
     }
+
+    state.chart.timeScale().fitContent();
+  }
+
+  function clearCharts() {
+    if (state.candleSeries) state.candleSeries.setData([]);
+    if (state.volumeSeries) state.volumeSeries.setData([]);
+    state.candles = [];
+    setText("chart-ohlc", "O — H — L — C —");
+    clearIndicators();
+  }
+
+  function renderCandles(rawCandles) {
+    if (!state.candleSeries || !state.volumeSeries) return;
+
+    const candles = rawCandles.map((item) => ({
+      time: Math.floor(Number(item[0]) / 1000),
+      open: Number(item[1]),
+      high: Number(item[2]),
+      low: Number(item[3]),
+      close: Number(item[4]),
+      volume: Number(item[5])
+    })).filter((item) =>
+      Number.isFinite(item.time) &&
+      Number.isFinite(item.open) &&
+      Number.isFinite(item.high) &&
+      Number.isFinite(item.low) &&
+      Number.isFinite(item.close)
+    );
+
+    state.candles = candles;
+
+    state.candleSeries.setData(candles);
+    state.volumeSeries.setData(candles.map((item) => ({
+      time: item.time,
+      value: item.volume,
+      color: item.close >= item.open
+        ? "rgba(100,185,149,.45)"
+        : "rgba(212,119,112,.45)"
+    })));
+
+    state.chart.timeScale().fitContent();
+    state.volumeChart.timeScale().fitContent();
+
+    updateIndicators(candles);
+    updateOHLC(candles[candles.length - 1]);
+  }
+
+  function updateOHLC(candle) {
+    if (!candle) return;
+    setText(
+      "chart-ohlc",
+      `O ${formatPrice(candle.open)}  H ${formatPrice(candle.high)}  L ${formatPrice(candle.low)}  C ${formatPrice(candle.close)}`
+    );
+  }
+
+  function clearIndicators() {
+    setText("indicator-rsi", "—");
+    setText("indicator-rsi-label", "Waiting for candles");
+    setText("indicator-ema", "—");
+    setText("indicator-ema50", "—");
+    setText("indicator-volatility", "—");
+  }
+
+  function calculateEMA(values, period) {
+    if (values.length < period) return null;
+    const multiplier = 2 / (period + 1);
+    let ema = values.slice(0, period)
+      .reduce((sum, value) => sum + value, 0) / period;
+
+    for (let i = period; i < values.length; i++) {
+      ema = (values[i] - ema) * multiplier + ema;
+    }
+    return ema;
+  }
+
+  function calculateRSI(values, period = 14) {
+    if (values.length <= period) return null;
+
+    let gains = 0;
+    let losses = 0;
+
+    for (let i = 1; i <= period; i++) {
+      const diff = values[i] - values[i - 1];
+      if (diff >= 0) gains += diff;
+      else losses -= diff;
+    }
+
+    let avgGain = gains / period;
+    let avgLoss = losses / period;
+
+    for (let i = period + 1; i < values.length; i++) {
+      const diff = values[i] - values[i - 1];
+      avgGain = (avgGain * (period - 1) + Math.max(diff, 0)) / period;
+      avgLoss = (avgLoss * (period - 1) + Math.max(-diff, 0)) / period;
+    }
+
+    if (avgLoss === 0) return 100;
+    const rs = avgGain / avgLoss;
+    return 100 - (100 / (1 + rs));
+  }
+
+  function updateIndicators(candles) {
+    const closes = candles.map((item) => item.close);
+    const rsi = calculateRSI(closes);
+    const ema20 = calculateEMA(closes, 20);
+    const ema50 = calculateEMA(closes, 50);
+
+    setText("indicator-rsi", rsi === null ? "—" : rsi.toFixed(2));
+    setText(
+      "indicator-rsi-label",
+      rsi === null ? "Not enough candles" :
+        rsi >= 70 ? "Potentially overbought" :
+        rsi <= 30 ? "Potentially oversold" : "Neutral range"
+    );
+
+    setText("indicator-ema", ema20 === null ? "—" : formatPrice(ema20));
+    setText("indicator-ema50", ema50 === null ? "—" : formatPrice(ema50));
+
+    if (closes.length > 1) {
+      const returns = [];
+      for (let i = 1; i < closes.length; i++) {
+        returns.push((closes[i] - closes[i - 1]) / closes[i - 1]);
+      }
+
+      const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+      const variance = returns.reduce(
+        (sum, value) => sum + Math.pow(value - mean, 2), 0
+      ) / returns.length;
+
+      setText("indicator-volatility", `${(Math.sqrt(variance) * 100).toFixed(2)}%`);
+    } else {
+      setText("indicator-volatility", "—");
+    }
+  }
+
+  function renderOrderBook(book) {
+    const asksEl = $("orderbook-asks");
+    const bidsEl = $("orderbook-bids");
+    if (!asksEl || !bidsEl) return;
+
+    const asks = (book.asks || []).slice(0, 10).reverse();
+    const bids = (book.bids || []).slice(0, 10);
+
+    const maxTotal = Math.max(
+      ...asks.map((row) => Number(row[1])),
+      ...bids.map((row) => Number(row[1])),
+      1
+    );
+
+    let askTotal = 0;
+    asksEl.innerHTML = asks.map(([price, amount]) => {
+      askTotal += Number(amount);
+      const width = Math.min(100, askTotal / maxTotal * 100);
+      return `
+        <div class="book-row ask">
+          <div class="depth" style="width:${width}%"></div>
+          <span class="book-price">${formatPrice(price)}</span>
+          <span>${formatPrice(amount)}</span>
+          <span>${formatPrice(askTotal)}</span>
+        </div>
+      `;
+    }).join("");
+
+    let bidTotal = 0;
+    bidsEl.innerHTML = bids.map(([price, amount]) => {
+      bidTotal += Number(amount);
+      const width = Math.min(100, bidTotal / maxTotal * 100);
+      return `
+        <div class="book-row bid">
+          <div class="depth" style="width:${width}%"></div>
+          <span class="book-price">${formatPrice(price)}</span>
+          <span>${formatPrice(amount)}</span>
+          <span>${formatPrice(bidTotal)}</span>
+        </div>
+      `;
+    }).join("");
   }
 
   function renderMarketTable() {
-    const tbody = $("market-table-body");
-    if (!tbody) return;
+    const body = $("market-table-body");
+    if (!body) return;
 
-    tbody.replaceChildren();
+    const instruments = CFG.categories.crypto.instruments;
 
-    const instruments = CONFIG.categories[state.category].instruments;
+    body.innerHTML = instruments.map((item) => {
+      const quote = state.quotes.get(item.symbol);
 
-    instruments.forEach(item => {
-      const tr = document.createElement("tr");
-
-      const nameCell = document.createElement("td");
-      nameCell.textContent = item.name;
-
-      const symbolCell = document.createElement("td");
-      symbolCell.className = "table-symbol";
-      symbolCell.textContent = item.symbol;
-
-      const cells = [nameCell, symbolCell];
-
-      const isSelected = item.symbol === state.symbol;
-      const quote = isSelected ? state.quote : null;
-
-      const priceCell = document.createElement("td");
-      priceCell.textContent = quote ? number(quote.lastPrice, 2) : "—";
-
-      const changeCell = document.createElement("td");
-      changeCell.textContent = quote ? signedPercent(quote.priceChangePercent) : "—";
-
-      if (quote) {
-        changeCell.className = Number(quote.priceChangePercent) >= 0
-          ? "positive" : "negative";
+      if (!quote) {
+        return `
+          <tr class="table-instrument" data-symbol="${escapeHTML(item.symbol)}">
+            <td>${escapeHTML(item.name)} (${escapeHTML(item.ticker)})</td>
+            <td>Crypto</td>
+            <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+          </tr>
+        `;
       }
 
-      const highCell = document.createElement("td");
-      highCell.textContent = quote ? number(quote.highPrice, 2) : "—";
+      const change = Number(quote.priceChangePercent);
+      const tone = change >= 0 ? "positive" : "negative";
 
-      const lowCell = document.createElement("td");
-      lowCell.textContent = quote ? number(quote.lowPrice, 2) : "—";
+      return `
+        <tr class="table-instrument" data-symbol="${escapeHTML(item.symbol)}">
+          <td>${escapeHTML(item.name)} (${escapeHTML(item.ticker)})</td>
+          <td>Crypto</td>
+          <td>${formatPrice(quote.lastPrice)}</td>
+          <td class="${tone}">${formatPercent(change)}</td>
+          <td>${formatPrice(quote.highPrice)}</td>
+          <td>${formatPrice(quote.lowPrice)}</td>
+          <td>${formatCompact(quote.quoteVolume)}</td>
+        </tr>
+      `;
+    }).join("");
+  }
 
-      const volumeCell = document.createElement("td");
-      volumeCell.textContent = quote ? compact(quote.quoteVolume) : "—";
+  async function loadAllCryptoQuotes() {
+    const data = await binance("ticker/24hr");
+    const allowed = new Set(CFG.categories.crypto.instruments.map((x) => x.symbol));
 
-      const statusCell = document.createElement("td");
-      statusCell.textContent = quote ? "LIVE" : "SELECT TO LOAD";
-      statusCell.className = quote ? "positive" : "";
-
-      cells.push(priceCell, changeCell, highCell, lowCell, volumeCell, statusCell);
-      cells.forEach(cell => tr.appendChild(cell));
-
-      tr.addEventListener("click", () => selectInstrument(item.symbol));
-      tbody.appendChild(tr);
+    data.forEach((quote) => {
+      if (allowed.has(quote.symbol)) {
+        state.quotes.set(quote.symbol, quote);
+      }
     });
+
+    renderWatchlist();
+    renderMarketTable();
+    updateOverview();
   }
 
-  function clearNonCryptoStatistics() {
-    clearStats("Not supplied");
-    setText("indicator-note", "Select a crypto instrument for calculated indicators.");
-    setText("chart-status", "TradingView chart is loading.");
-    setText("global-data-status", "TRADINGVIEW CHART");
-    setConnection("CHART EMBED", "var(--gold)");
-  }
+  async function loadSelectedCrypto(requestId) {
+    const instrument = selectedInstrument();
+    if (!instrument) return;
 
-  async function loadCrypto() {
-    const symbol = state.symbol;
-    const interval = state.interval;
-    const requestId = ++state.requestNumber;
-
-    setInstrumentHeader();
-    setMessage("Connecting to Binance public market data…");
-    setConnection("CONNECTING", "var(--gold)");
+    const symbol = encodeURIComponent(instrument.symbol);
+    const interval = encodeURIComponent(state.interval);
+    const limit = CFG.candleLimit;
+    const depthLimit = CFG.orderBookLimit;
 
     const results = await Promise.allSettled([
-      loadCryptoQuote(symbol),
-      loadCryptoCandles(symbol, interval),
-      loadCryptoBook(symbol)
+      binance(`ticker/24hr?symbol=${symbol}`),
+      binance(`klines?symbol=${symbol}&interval=${interval}&limit=${limit}`),
+      binance(`depth?symbol=${symbol}&limit=${depthLimit}`)
     ]);
 
-    if (requestId !== state.requestNumber) return;
+    if (requestId !== state.requestId) return;
 
-    const quoteResult = results[0];
-    const candleResult = results[1];
-    const bookResult = results[2];
+    const [quoteResult, candleResult, bookResult] = results;
 
-    const errors = [];
-
-    if (quoteResult.status === "rejected") {
-      errors.push("Quote: " + quoteResult.reason.message);
+    if (quoteResult.status === "fulfilled") {
+      state.quotes.set(instrument.symbol, quoteResult.value);
+      renderQuote(quoteResult.value, instrument);
+    } else {
+      setText("price-change", `Quote unavailable: ${quoteResult.reason.message}`);
+      setSource("Binance Public API", "Quote request failed");
+      showStatus("QUOTE REQUEST FAILED", true);
     }
 
-    if (candleResult.status === "rejected") {
-      errors.push("Candles: " + candleResult.reason.message);
+    if (candleResult.status === "fulfilled") {
+      renderCandles(candleResult.value);
+      setText("chart-source", "SOURCE: BINANCE PUBLIC API");
+    } else {
+      clearCharts();
+      setText("chart-updated", "CANDLE DATA UNAVAILABLE");
     }
 
-    if (bookResult.status === "rejected") {
-      errors.push("Order book: " + bookResult.reason.message);
-      setText("stat-bid", "Unavailable");
-      setText("stat-ask", "Unavailable");
-      setText("detail-bid", "Unavailable");
-      setText("detail-ask", "Unavailable");
-      setText("detail-spread", "Unavailable");
-      setText("orderbook-spread", "Unavailable");
+    if (bookResult.status === "fulfilled") {
+      renderOrderBook(bookResult.value);
+    } else {
+      setText("orderbook-asks", "");
+      setText("orderbook-bids", "");
+      setText("orderbook-spread", "Order book unavailable");
     }
 
     renderWatchlist();
     renderMarketTable();
-
-    if (errors.length === 0) {
-      setMessage(
-        `Connected to Binance · ${state.activeBinanceBase}`,
-        "success"
-      );
-      setConnection("CONNECTED", "var(--green)");
-      setText("global-data-status", "LIVE DATA");
-    } else {
-      setMessage(errors.join(" | "), "error");
-      setConnection("PARTIAL DATA", "var(--gold)");
-      setText("global-data-status", "PARTIAL DATA");
-    }
+    updateOverview();
   }
 
-  async function loadNonCrypto() {
-    const instrument = selectedInstrument();
+  function showTradingView(instrument) {
+    const priceEl = $("price-chart");
+    const volumeEl = $("volume-chart");
+    const tvEl = $("tradingview-chart");
 
-    setInstrumentHeader();
-    clearNonCryptoStatistics();
-    showTradingView(instrument);
+    if (!priceEl || !tvEl) return;
 
-    setText(
-      "chart-status",
-      `TradingView chart · ${instrument.tv}`
-    );
+    priceEl.classList.add("hidden");
+    volumeEl?.classList.add("hidden");
+    tvEl.classList.remove("hidden");
+    tvEl.innerHTML = "";
 
-    setMessage(
-      "TradingView chart loaded. Separate numerical statistics are not provided by this embed.",
-      "success"
-    );
+    const chartSymbol = instrument.symbol;
+    const intervalMap = {
+      "1m": "1",
+      "5m": "5",
+      "15m": "15",
+      "1h": "60",
+      "4h": "240",
+      "1d": "D",
+      "1w": "W"
+    };
 
-    renderWatchlist();
-    renderMarketTable();
+    const script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src =
+      "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+    script.async = true;
+
+    script.textContent = JSON.stringify({
+      autosize: true,
+      symbol: chartSymbol,
+      interval: intervalMap[state.interval] || "D",
+      timezone: "Etc/UTC",
+      theme: "dark",
+      style: "1",
+      locale: "en",
+      backgroundColor: "#0d0f10",
+      gridColor: "#1d2021",
+      hide_top_toolbar: false,
+      hide_legend: false,
+      allow_symbol_change: false,
+      save_image: false,
+      calendar: false,
+      support_host: "https://www.tradingview.com"
+    });
+
+    tvEl.appendChild(script);
+
+    setText("chart-instrument", instrument.ticker);
+    setText("chart-ohlc", "LIVE CHART · TRADINGVIEW");
+    setText("chart-source", "SOURCE: TRADINGVIEW");
+    setText("chart-updated", "CHART PROVIDER");
+    setText("current-price", "—");
+    setText("price-change", "Numerical quote not provided by this connection");
+
+    renderUnavailableQuote();
+  }
+
+  function showLightweightChart() {
+    $("price-chart")?.classList.remove("hidden");
+    $("volume-chart")?.classList.remove("hidden");
+    $("tradingview-chart")?.classList.add("hidden");
   }
 
   async function loadSelected() {
-    clearTimeout(state.refreshTimer);
+    const instrument = selectedInstrument();
+    if (!instrument) return;
 
-    if (isCrypto()) {
-      await loadCrypto();
+    state.symbol = instrument.symbol;
+    const requestId = ++state.requestId;
 
-      state.refreshTimer = setTimeout(() => {
-        if (isCrypto()) loadSelected();
-      }, CONFIG.refreshCrypto);
-    } else {
-      await loadNonCrypto();
+    renderInstrumentHeader(instrument);
+    renderTabs();
+    renderTimeframes();
+    renderWatchlist();
+
+    if (state.category !== "crypto") {
+      clearCharts();
+      showTradingView(instrument);
+      return;
+    }
+
+    showLightweightChart();
+    setText("chart-source", "SOURCE: BINANCE PUBLIC API");
+    setText("chart-updated", "LOADING MARKET DATA");
+    setSource("Binance Public API", "Connecting...");
+    setText("current-price", "Loading...");
+    setText("price-change", "Connecting to market data");
+
+    await loadSelectedCrypto(requestId);
+  }
+
+  async function refreshAll() {
+    if (state.loading) return;
+    state.loading = true;
+
+    try {
+      await loadAllCryptoQuotes();
+
+      if (state.category === "crypto") {
+        await loadSelected();
+      }
+    } catch (error) {
+      console.error("Market refresh failed:", error);
+      showStatus("MARKET DATA CONNECTION FAILED", true);
+      setSource("Binance Public API", error.message || "Connection failed");
+    } finally {
+      state.loading = false;
     }
   }
 
-  async function selectInstrument(symbol) {
-    state.symbol = symbol;
-    state.quote = null;
-    state.orderBook = null;
-    state.candles = [];
-
-    clearStats();
-    updateActiveButtons();
-    renderWatchlist();
-    renderMarketTable();
-
-    await loadSelected();
-  }
-
-  async function selectCategory(category) {
-    if (!CONFIG.categories[category]) return;
-
-    clearTimeout(state.refreshTimer);
+  function selectCategory(category) {
+    if (!CFG.categories[category]) return;
 
     state.category = category;
-    state.symbol = CONFIG.categories[category].instruments[0].symbol;
-    state.quote = null;
-    state.orderBook = null;
-    state.candles = [];
+    state.search = "";
+    setText("instrument-search", "");
 
-    clearStats();
-    updateActiveButtons();
-    setInstrumentHeader();
+    const first = CFG.categories[category].instruments[0];
+    if (first) state.symbol = first.symbol;
+
+    renderTabs();
     renderWatchlist();
-    renderMarketTable();
-
-    await loadSelected();
+    loadSelected();
   }
 
   function bindEvents() {
-    $("market-tabs")?.addEventListener("click", event => {
+    $("market-tabs")?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-category]");
       if (!button) return;
       selectCategory(button.dataset.category);
     });
 
-    $("timeframes")?.addEventListener("click", event => {
+    $("watchlist")?.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-symbol]");
+      if (!button) return;
+      state.symbol = button.dataset.symbol;
+      loadSelected();
+    });
+
+    $("instrument-search")?.addEventListener("input", (event) => {
+      state.search = event.target.value || "";
+      renderWatchlist();
+    });
+
+    $("timeframes")?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-interval]");
       if (!button) return;
 
-      const interval = button.dataset.interval;
-      if (!CONFIG.intervals[interval]) return;
-
-      state.interval = interval;
-      updateActiveButtons();
-
-      if (isCrypto()) {
-        loadSelected();
-      } else {
-        showTradingView(selectedInstrument());
-      }
+      state.interval = button.dataset.interval;
+      renderTimeframes();
+      loadSelected();
     });
 
-    $("instrument-search")?.addEventListener("input", renderWatchlist);
+    $("market-table-body")?.addEventListener("click", (event) => {
+      const row = event.target.closest("[data-symbol]");
+      if (!row) return;
 
-    window.addEventListener("beforeunload", () => {
-      clearTimeout(state.refreshTimer);
-
-      if (state.resizeObserver) {
-        state.resizeObserver.disconnect();
-      }
+      selectCategory("crypto");
+      state.symbol = row.dataset.symbol;
+      loadSelected();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
   }
 
-  function initialize() {
+  function startRefresh() {
+    if (state.refreshTimer) clearInterval(state.refreshTimer);
+
+    state.refreshTimer = setInterval(async () => {
+      try {
+        await loadAllCryptoQuotes();
+        if (state.category === "crypto") {
+          await loadSelected();
+        }
+      } catch (error) {
+        console.warn("Automatic refresh failed:", error);
+        showStatus("DATA UPDATE FAILED", true);
+      }
+    }, CFG.refreshCrypto);
+  }
+
+  async function init() {
     updateClock();
     setInterval(updateClock, 1000);
 
     bindEvents();
-    updateActiveButtons();
-    setInstrumentHeader();
+    renderTabs();
+    renderTimeframes();
+    createCharts();
+
+    const initial = selectedInstrument();
+    renderInstrumentHeader(initial);
     renderWatchlist();
     renderMarketTable();
 
-    if (isCrypto()) {
-      loadSelected();
-    }
+    setText("chart-source", "SOURCE: BINANCE PUBLIC API");
+    setText("chart-updated", "CONNECTING...");
+    setSource("Binance Public API", "Connecting...");
+
+    await refreshAll();
+    startRefresh();
   }
 
-  initialize();
+  document.addEventListener("DOMContentLoaded", init);
 })();
