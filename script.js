@@ -1,750 +1,1276 @@
 "use strict";
 
 (() => {
-  const D = window.ArchiveData;
-  const $ = id => document.getElementById(id);
+  const Data = window.ArchiveData;
 
-  let currentPage = "global";
-  let selectedAsset = "BTC";
-  let selectedPeriod = 30;
-  let countries = [];
-  let gdpRanking = [];
-  let newsItems = [];
-  let cryptoItems = [];
-  let currencyData = null;
-  let chartPoints = [];
-  let toastTimer = null;
+  if (!Data) {
+    console.error("ArchiveData не загружен. Проверь data.js.");
+    return;
+  }
 
-  const COUNTRY_NAMES = {
-    USA: "United States", CHN: "China", JPN: "Japan",
-    DEU: "Germany", IND: "India", GBR: "United Kingdom",
-    FRA: "France", ITA: "Italy", CAN: "Canada",
-    BRA: "Brazil", RUS: "Russia", KOR: "South Korea",
-    AUS: "Australia", ESP: "Spain", MEX: "Mexico",
-    IDN: "Indonesia", NLD: "Netherlands", SAU: "Saudi Arabia",
-    TUR: "Türkiye", CHE: "Switzerland", POL: "Poland",
-    SWE: "Sweden", NOR: "Norway", BEL: "Belgium",
-    ARG: "Argentina", ZAF: "South Africa", THA: "Thailand",
-    VNM: "Vietnam", PHL: "Philippines", MYS: "Malaysia",
-    SGP: "Singapore", EGY: "Egypt", NGA: "Nigeria",
-    PAK: "Pakistan", BGD: "Bangladesh", IRN: "Iran",
-    ISR: "Israel", ARE: "United Arab Emirates", QAT: "Qatar",
-    KWT: "Kuwait", CHL: "Chile", COL: "Colombia",
-    PER: "Peru", NZL: "New Zealand", IRL: "Ireland",
-    PRT: "Portugal", GRC: "Greece", AUT: "Austria",
-    DNK: "Denmark", FIN: "Finland", CZE: "Czechia",
-    ROU: "Romania", HUN: "Hungary", UKR: "Ukraine"
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) =>
+    Array.from(root.querySelectorAll(selector));
+
+  const charts = {};
+  const chartSeries = {};
+  const state = {
+    asset: "BTC",
+    period: "7",
+    stock: "SP500",
+    stockPeriod: "7",
+    currencies: null,
+    country: "USA",
+    busy: false
   };
 
-  const money = value => {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-    return "$" + new Intl.NumberFormat("en-US", {
-      maximumFractionDigits: 2
-    }).format(Number(value));
-  };
+  function setText(id, value) {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value;
+  }
 
-  const compact = value => {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  function number(value, digits = 2) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+      return "—";
+    }
+
+    return Number(value).toLocaleString("en-US", {
+      maximumFractionDigits: digits,
+      minimumFractionDigits: digits
+    });
+  }
+
+  function money(value, currency = "USD", digits = 2) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+      return "—";
+    }
+
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: digits
+    }).format(value);
+  }
+
+  function compact(value) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+      return "—";
+    }
+
     return new Intl.NumberFormat("en-US", {
       notation: "compact",
       maximumFractionDigits: 2
-    }).format(Number(value));
-  };
-
-  const percent = value => {
-    if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-    return `${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(2)}%`;
-  };
-
-  const indicatorValue = (item, suffix = "") => {
-    if (!item || item.value === null) return "Unavailable";
-    return `${compact(item.value)}${suffix}`;
-  };
-
-  function toast(message) {
-    const el = $("toast");
-    if (!el) return;
-    el.textContent = message;
-    el.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+    }).format(value);
   }
 
-  function setText(id, value) {
-    const el = $(id);
-    if (el) el.textContent = value;
+  function percent(value) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+      return "—";
+    }
+
+    const n = Number(value);
+    return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
   }
 
-  function setHTML(id, html) {
-    const el = $(id);
-    if (el) el.innerHTML = html;
+  function showToast(message) {
+    const toast = $("#toast");
+    if (!toast) return;
+
+    toast.textContent = message;
+    toast.classList.add("show");
+
+    clearTimeout(showToast.timer);
+    showToast.timer = setTimeout(() => {
+      toast.classList.remove("show");
+    }, 3200);
   }
 
-  function safeText(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;",
-      '"': "&quot;", "'": "&#39;"
-    })[char]);
+  function setSignedClass(element, value) {
+    if (!element) return;
+
+    element.classList.remove("positive", "negative");
+
+    if (Number(value) > 0) element.classList.add("positive");
+    if (Number(value) < 0) element.classList.add("negative");
   }
 
-  function showPage(name) {
-    const page = document.getElementById(`page-${name}`);
-    if (!page) return;
+  function setPage(pageName) {
+    const target = document.getElementById(`page-${pageName}`);
+    if (!target) return;
 
-    currentPage = name;
-    document.querySelectorAll(".page").forEach(el => el.classList.remove("active"));
-    page.classList.add("active");
+    $$(".page").forEach(page => page.classList.remove("active"));
+    target.classList.add("active");
 
-    document.querySelectorAll(".nav-link").forEach(button => {
-      button.classList.toggle("active", button.dataset.page === name);
+    $$(".nav-item").forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.page === pageName
+      );
     });
 
-    const titles = {
-      global: "GLOBAL OVERVIEW",
-      countries: "COUNTRIES",
-      economy: "WORLD ECONOMY",
-      stocks: "STOCK MARKETS",
-      crypto: "CRYPTOCURRENCY",
-      commodities: "COMMODITIES",
-      currencies: "CURRENCIES",
-      analytics: "ANALYTICS",
-      news: "FINANCIAL NEWS"
-    };
-
-    setText("page-title", titles[name] || name.toUpperCase());
     window.dispatchEvent(new Event("resize"));
 
-    if (name === "countries" && !countries.length) loadCountries();
-    if (name === "economy") loadEconomyPage();
-    if (name === "stocks") loadStocksPage();
-    if (name === "crypto") loadCryptoPage();
-    if (name === "commodities") loadCommoditiesPage();
-    if (name === "currencies") loadCurrenciesPage();
-    if (name === "analytics") loadAnalyticsPage();
-    if (name === "news") loadNewsPage();
+    if (pageName === "stocks") {
+      requestAnimationFrame(() => {
+        resizeChart("stocks-chart");
+        loadStocksChart(state.stock, state.stockPeriod);
+      });
+    }
+
+    if (pageName === "countries") {
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    }
   }
 
   function initNavigation() {
-    document.addEventListener("click", event => {
-      const button = event.target.closest("[data-page]");
-      if (!button) return;
-      event.preventDefault();
-      showPage(button.dataset.page);
+    $$(".nav-item[data-page]").forEach(button => {
+      button.addEventListener("click", () => {
+        setPage(button.dataset.page);
+      });
+    });
+
+    $$("[data-page-link]").forEach(link => {
+      link.addEventListener("click", event => {
+        event.preventDefault();
+        setPage(link.dataset.pageLink);
+      });
     });
   }
 
   function initClock() {
     const update = () => {
       const now = new Date();
-      setText("clock", now.toLocaleTimeString("en-GB"));
-      setText("footer-time", now.toLocaleString("en-GB"));
+
+      setText("clock", now.toLocaleTimeString("ru-RU", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      }));
+
+      setText("current-date", now.toLocaleDateString("ru-RU", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric"
+      }));
     };
+
     update();
     setInterval(update, 1000);
   }
 
-  async function loadWorldEconomy() {
-    try {
-      const data = await D.getWorldEconomy();
+  function createChart(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container || !window.LightweightCharts) return null;
 
-      setText("world-gdp", data.gdp ? money(data.gdp.value) : "Unavailable");
-      setText("world-gdp-year", data.gdp ? `Latest available year: ${data.gdp.year}` : "World Bank data unavailable");
-      setText("world-population", indicatorValue(data.population));
-      setText("world-growth", indicatorValue(data.growth, "%"));
-      setText("world-inflation", indicatorValue(data.inflation, "%"));
-      setText("world-trade", indicatorValue(data.trade, "%"));
-      setText("world-source", "Source: World Bank · Latest available observations; indicator years may differ");
-    } catch (error) {
-      console.error(error);
-      setText("world-gdp", "Unavailable");
-      setText("world-population", "Unavailable");
-      setText("world-growth", "Unavailable");
-      setText("world-inflation", "Unavailable");
-      setText("world-trade", "Unavailable");
-      setText("world-source", "World Bank connection failed. Reload to retry.");
+    if (charts[containerId]) return charts[containerId];
+
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth || 500,
+      height: container.clientHeight || 200,
+      layout: {
+        background: { color: "#11110f" },
+        textColor: "#938b7c",
+        fontFamily: "DM Mono, monospace",
+        fontSize: 10
+      },
+      grid: {
+        vertLines: { color: "rgba(120,100,65,0.10)" },
+        horzLines: { color: "rgba(120,100,65,0.10)" }
+      },
+      rightPriceScale: {
+        borderColor: "#302719",
+        scaleMargins: {
+          top: 0.12,
+          bottom: 0.12
+        }
+      },
+      timeScale: {
+        borderColor: "#302719",
+        timeVisible: true,
+        secondsVisible: false
+      },
+      crosshair: {
+        vertLine: {
+          color: "#a88951",
+          labelBackgroundColor: "#6d542d"
+        },
+        horzLine: {
+          color: "#a88951",
+          labelBackgroundColor: "#6d542d"
+        }
+      },
+      handleScroll: true,
+      handleScale: true
+    });
+
+    const series = chart.addCandlestickSeries({
+      upColor: "#69a984",
+      downColor: "#bd685d",
+      borderUpColor: "#69a984",
+      borderDownColor: "#bd685d",
+      wickUpColor: "#78bd96",
+      wickDownColor: "#d27b6e",
+      priceLineColor: "#c6a15b",
+      lastValueVisible: true,
+      priceLineVisible: true
+    });
+
+    charts[containerId] = chart;
+    chartSeries[containerId] = series;
+
+    if ("ResizeObserver" in window) {
+      const observer = new ResizeObserver(() => {
+        resizeChart(containerId);
+      });
+      observer.observe(container);
+    } else {
+      window.addEventListener("resize", () => resizeChart(containerId));
+    }
+
+    return chart;
+  }
+
+  function resizeChart(containerId) {
+    const chart = charts[containerId];
+    const container = document.getElementById(containerId);
+
+    if (!chart || !container) return;
+
+    chart.applyOptions({
+      width: Math.max(100, container.clientWidth),
+      height: Math.max(100, container.clientHeight)
+    });
+  }
+
+  function cleanCandles(candles) {
+    const unique = new Map();
+
+    candles.forEach(candle => {
+      if (
+        Number.isFinite(candle.time) &&
+        Number.isFinite(candle.open) &&
+        Number.isFinite(candle.high) &&
+        Number.isFinite(candle.low) &&
+        Number.isFinite(candle.close)
+      ) {
+        unique.set(candle.time, {
+          time: candle.time,
+          open: candle.open,
+          high: candle.high,
+          low: candle.low,
+          close: candle.close
+        });
+      }
+    });
+
+    return Array.from(unique.values()).sort((a, b) => a.time - b.time);
+  }
+
+  function candleChange(candles) {
+    if (!candles || candles.length < 2) return null;
+
+    const first = candles[0].open;
+    const last = candles[candles.length - 1].close;
+
+    if (!first) return null;
+    return ((last - first) / first) * 100;
+  }
+
+  function formatChartPrice(asset, value) {
+    if (asset === "FOREX") return Number(value).toFixed(4);
+
+    if (asset === "BTC" || asset === "ETH") {
+      return money(value, "USD", 2);
+    }
+
+    return number(value, 2);
+  }
+
+  function showChartError(emptyId, message) {
+    const empty = document.getElementById(emptyId);
+    if (empty) {
+      empty.textContent = message;
+      empty.classList.add("visible");
     }
   }
 
-  async function loadGDP() {
-    try {
-      gdpRanking = await D.getAllCountryGDP();
-      renderTopCountries();
-    } catch (error) {
-      console.error(error);
-      setHTML("top-countries", '<div class="empty-row">Country GDP ranking is temporarily unavailable.</div>');
-    }
+  function hideChartError(emptyId) {
+    const empty = document.getElementById(emptyId);
+    if (empty) empty.classList.remove("visible");
   }
 
-  function renderTopCountries() {
-    const list = gdpRanking.slice(0, 8);
-    if (!list.length) {
-      setHTML("top-countries", '<div class="empty-row">No GDP ranking data available.</div>');
-      return;
-    }
+  async function loadAssetChart(asset, period) {
+    const containerId = "market-chart";
+    const emptyId = "chart-empty";
 
-    setHTML("top-countries", list.map((item, index) => `
-      <div class="data-row">
-        <div><strong>${index + 1}. ${safeText(item.name)}</strong><small>GDP · ${safeText(item.year)}</small></div>
-        <div class="data-value">${money(item.gdp)}</div>
-      </div>
-    `).join(""));
-  }
+    createChart(containerId);
+    hideChartError(emptyId);
 
-  async function loadRegional() {
+    setText("chart-price", "Загрузка...");
+    setText("chart-change", "Получение котировок");
+
     try {
-      const rows = await D.getRegionalStatistics();
-      setHTML("region-list", rows.map(item => `
-        <div class="data-row">
-          <div><strong>${safeText(item.name)}</strong><small>GDP · ${item.gdp?.year || "No year"}</small></div>
-          <div class="data-value">${item.gdp ? money(item.gdp.value) : "Unavailable"}</div>
-        </div>
-      `).join(""));
-    } catch (error) {
-      console.error(error);
-      setHTML("region-list", '<div class="empty-row">Regional data unavailable.</div>');
-    }
-  }
+      const result = await Data.getCandles(asset, period);
+      const candles = cleanCandles(result.candles);
 
-  async function loadCurrenciesMini() {
-    try {
-      currencyData = await D.getCurrencies("USD");
-      const preferred = ["EUR", "GBP", "JPY", "CHF", "PLN", "CNY"];
-      setHTML("currency-list", preferred.map(code => `
-        <div class="data-row">
-          <div><strong>${code} / USD</strong><small>USD base · ${currencyData.date || "Reference rate"}</small></div>
-          <div class="data-value">${currencyData.rates[code] ? currencyData.rates[code].toFixed(4) : "Unavailable"}</div>
-        </div>
-      `).join(""));
-    } catch (error) {
-      console.error(error);
-      setHTML("currency-list", '<div class="empty-row">Currency service unavailable. Please try again later.</div>');
-    }
-  }
-
-  async function loadCryptoMini() {
-    try {
-      cryptoItems = await D.getCryptoMarkets();
-      const btc = cryptoItems.find(x => x.symbol === "BTC");
-      const eth = cryptoItems.find(x => x.symbol === "ETH");
-
-      setText("top-btc", btc ? money(btc.price) : "Unavailable");
-      setText("top-btc-change", btc ? percent(btc.change) : "No quote");
-      setText("top-eth", eth ? money(eth.price) : "Unavailable");
-      setText("top-eth-change", eth ? percent(eth.change) : "No quote");
-
-      if (btc) {
-        setText("chart-price", money(btc.price));
-        setText("chart-change", percent(btc.change) + " · 24H");
+      if (!candles.length) {
+        throw new Error("Источник не вернул данные");
       }
 
-      setText("ticker-track", cryptoItems.map(item =>
-        `<span class="ticker-item">${safeText(item.symbol)} <b>${money(item.price)}</b> ${percent(item.change)}</span>`
-      ).join(""));
+      chartSeries[containerId].setData(candles);
+      charts[containerId].timeScale().fitContent();
+
+      const last = candles[candles.length - 1];
+      const change = candleChange(candles);
+
+      setText("chart-price", formatChartPrice(asset, last.close));
+      setText("chart-change", change === null ? "—" : percent(change));
+      setSignedClass($("#chart-change"), change);
+
+      setText("chart-icon", Data.ASSETS[asset]?.pair || asset);
+      setText("chart-source", `Источник: ${result.source}`);
+      setText("chart-start", new Date(candles[0].time * 1000).toLocaleDateString("ru-RU"));
+      setText("chart-end", new Date(last.time * 1000).toLocaleDateString("ru-RU"));
     } catch (error) {
-      console.error(error);
-      setText("top-btc", "Unavailable");
-      setText("top-eth", "Unavailable");
-      setText("top-btc-change", "Feed unavailable");
-      setText("top-eth-change", "Feed unavailable");
-      setText("ticker-track", "Cryptocurrency quote feed unavailable. Other economic data is provided separately.");
+      console.error("Chart error:", asset, error);
+
+      chartSeries[containerId]?.setData([]);
+      setText("chart-price", "—");
+      setText("chart-change", "Данные недоступны");
+      setText("chart-source", "Источник временно недоступен");
+
+      showChartError(
+        emptyId,
+        "Не удалось загрузить свечные данные. Попробуйте позже."
+      );
     }
   }
 
-  function drawChart(points) {
-    const canvas = $("market-chart");
-    const message = $("chart-empty");
-    if (!canvas) return;
+  async function loadStocksChart(asset, period) {
+    const containerId = "stocks-chart";
+    const emptyId = "stocks-chart-empty";
 
-    const rect = canvas.getBoundingClientRect();
-    const width = Math.max(300, rect.width);
-    const height = Math.max(160, rect.height);
-    const ratio = window.devicePixelRatio || 1;
+    createChart(containerId);
+    hideChartError(emptyId);
 
-    canvas.width = width * ratio;
-    canvas.height = height * ratio;
-
-    const ctx = canvas.getContext("2d");
-    ctx.scale(ratio, ratio);
-    ctx.clearRect(0, 0, width, height);
-
-    if (!points || points.length < 2) {
-      if (message) {
-        message.style.display = "grid";
-        message.textContent = "Historical chart data is not available for this asset.";
-      }
-      return;
-    }
-
-    if (message) message.style.display = "none";
-
-    const values = points.map(p => p.value).filter(Number.isFinite);
-    if (values.length < 2) return;
-
-    const min = Math.min(...values);
-    const max = Math.max(...values);
-    const spread = max - min || 1;
-    const pad = { left: 10, right: 12, top: 15, bottom: 20 };
-    const chartW = width - pad.left - pad.right;
-    const chartH = height - pad.top - pad.bottom;
-
-    ctx.strokeStyle = "rgba(198,161,91,.12)";
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 4; i++) {
-      const y = pad.top + chartH * i / 3;
-      ctx.beginPath();
-      ctx.moveTo(pad.left, y);
-      ctx.lineTo(width - pad.right, y);
-      ctx.stroke();
-    }
-
-    const coords = values.map((value, i) => ({
-      x: pad.left + chartW * i / (values.length - 1),
-      y: pad.top + chartH - ((value - min) / spread) * chartH
-    }));
-
-    const gradient = ctx.createLinearGradient(0, pad.top, 0, height);
-    gradient.addColorStop(0, "rgba(198,161,91,.28)");
-    gradient.addColorStop(1, "rgba(198,161,91,0)");
-
-    ctx.beginPath();
-    coords.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.lineTo(coords[coords.length - 1].x, height - pad.bottom);
-    ctx.lineTo(coords[0].x, height - pad.bottom);
-    ctx.closePath();
-    ctx.fillStyle = gradient;
-    ctx.fill();
-
-    ctx.beginPath();
-    coords.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
-    ctx.strokeStyle = "#d1ad68";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const last = coords[coords.length - 1];
-    ctx.beginPath();
-    ctx.arc(last.x, last.y, 3.5, 0, Math.PI * 2);
-    ctx.fillStyle = "#f0d9a7";
-    ctx.fill();
-
-    setText("chart-start", new Date(points[0].time).toLocaleDateString());
-    setText("chart-end", new Date(points[points.length - 1].time).toLocaleDateString());
-  }
-
-  async function loadChart() {
-    const message = $("chart-empty");
-    if (message) {
-      message.style.display = "grid";
-      message.textContent = "Loading historical data…";
-    }
+    setText("stocks-price", "Загрузка...");
+    setText("stocks-change", "Получение биржевых данных");
 
     try {
-      let points = [];
+      const result = await Data.getCandles(asset, period);
+      const candles = cleanCandles(result.candles);
 
-      if (selectedAsset === "BTC" || selectedAsset === "ETH") {
-        points = await D.getCryptoHistory(selectedAsset, selectedPeriod);
-      } else if (selectedAsset === "FOREX") {
-        points = await D.getForexHistory();
-      } else {
-        setText("chart-price", "Unavailable");
-        setText("chart-change", "Historical quote feed required");
-        setText("chart-source", "No live source connected");
-        drawChart([]);
-        return;
+      if (!candles.length) {
+        throw new Error("Нет свечных данных");
       }
 
-      chartPoints = points;
-      if (points.length) {
-        const first = points[0].value;
-        const last = points[points.length - 1].value;
-        const change = first ? (last - first) / first * 100 : 0;
-        setText("chart-price", money(last));
-        setText("chart-change", percent(change) + " · selected period");
-        setText("chart-source", selectedAsset === "FOREX" ? "Frankfurter · EUR/USD" : "Binance · Historical candles");
-      }
-      drawChart(points);
+      chartSeries[containerId].setData(candles);
+      charts[containerId].timeScale().fitContent();
+
+      const last = candles[candles.length - 1];
+      const change = candleChange(candles);
+
+      setText("stocks-price", number(last.close, 2));
+      setText("stocks-change", change === null ? "—" : percent(change));
+      setSignedClass($("#stocks-change"), change);
     } catch (error) {
-      console.error("Chart error:", error);
-      setText("chart-source", "Historical data source unavailable");
-      drawChart([]);
+      console.error("Stocks chart error:", error);
+
+      chartSeries[containerId]?.setData([]);
+      setText("stocks-price", "—");
+      setText("stocks-change", "Данные недоступны");
+
+      showChartError(
+        emptyId,
+        "Биржевые свечи сейчас недоступны. Проверьте подключение к источнику."
+      );
     }
   }
 
   function initChartControls() {
-    $("chart-tabs")?.addEventListener("click", event => {
-      const button = event.target.closest("[data-asset]");
-      if (!button) return;
-      selectedAsset = button.dataset.asset;
-      document.querySelectorAll(".asset-tab").forEach(x => x.classList.toggle("active", x === button));
-      loadChart();
+    $$("#chart-tabs [data-asset]").forEach(button => {
+      button.addEventListener("click", () => {
+        $$("#chart-tabs [data-asset]").forEach(item =>
+          item.classList.remove("active")
+        );
+
+        button.classList.add("active");
+        state.asset = button.dataset.asset;
+        loadAssetChart(state.asset, state.period);
+      });
     });
 
-    $("chart-periods")?.addEventListener("click", event => {
-      const button = event.target.closest("[data-period]");
-      if (!button) return;
-      selectedPeriod = Number(button.dataset.period);
-      document.querySelectorAll("#chart-periods button").forEach(x => x.classList.toggle("active", x === button));
-      loadChart();
+    $$("#chart-periods [data-period]").forEach(button => {
+      button.addEventListener("click", () => {
+        $$("#chart-periods [data-period]").forEach(item =>
+          item.classList.remove("active")
+        );
+
+        button.classList.add("active");
+        state.period = button.dataset.period;
+        loadAssetChart(state.asset, state.period);
+      });
     });
 
-    window.addEventListener("resize", () => {
-      if (chartPoints.length) drawChart(chartPoints);
+    $$("#stocks-tabs [data-stock]").forEach(button => {
+      button.addEventListener("click", () => {
+        $$("#stocks-tabs [data-stock]").forEach(item =>
+          item.classList.remove("active")
+        );
+
+        button.classList.add("active");
+        state.stock = button.dataset.stock;
+        loadStocksChart(state.stock, state.stockPeriod);
+      });
+    });
+
+    $$("#stocks-periods [data-period]").forEach(button => {
+      button.addEventListener("click", () => {
+        $$("#stocks-periods [data-period]").forEach(item =>
+          item.classList.remove("active")
+        );
+
+        button.classList.add("active");
+        state.stockPeriod = button.dataset.period;
+        loadStocksChart(state.stock, state.stockPeriod);
+      });
     });
   }
 
-  async function loadNews() {
+  function initExpandableStatistics() {
+    $$("[data-expand]").forEach(button => {
+      button.addEventListener("click", () => {
+        const key = button.dataset.expand;
+        const details = document.getElementById(`details-${key}`);
+
+        if (!details) return;
+
+        const opening = details.hidden;
+        details.hidden = !opening;
+
+        const label = button.querySelector("span");
+        if (label) label.textContent = opening ? "⌃" : "⌄";
+      });
+    });
+  }
+
+  function fillIndexCard(key, result, source) {
+    const price = result?.price;
+    const change = result?.change;
+
+    setText(`index-${key}`, price === null ? "—" : number(price));
+    setText(`index-${key}-change`, change === null ? "Нет данных" : percent(change));
+
+    setSignedClass($(`#index-${key}-change`), change);
+
+    setText(`detail-${key}-price`, price === null ? "—" : number(price));
+    setText(`detail-${key}-change`, change === null ? "—" : percent(change));
+    setText(`detail-${key}-source`, source || "—");
+  }
+
+  async function getIndexData(asset) {
+    const result = await Data.getCandles(asset, "7");
+    const candles = cleanCandles(result.candles);
+
+    if (!candles.length) throw new Error("Нет котировок");
+
+    const last = candles[candles.length - 1];
+    const previous = candles.length > 1
+      ? candles[candles.length - 2].close
+      : last.open;
+
+    const change = previous
+      ? ((last.close - previous) / previous) * 100
+      : null;
+
+    return {
+      price: last.close,
+      change,
+      source: result.source
+    };
+  }
+
+  async function loadIndexCards() {
+    const indexes = [
+      ["sp", "SP500"],
+      ["nasdaq", "NASDAQ"],
+      ["dow", "DOW"],
+      ["dax", "DAX"],
+      ["ftse", "FTSE"],
+      ["cac", "CAC"]
+    ];
+
+    await Promise.all(indexes.map(async ([key, asset]) => {
+      try {
+        const result = await getIndexData(asset);
+        fillIndexCard(key, result, result.source);
+      } catch (error) {
+        console.warn("Index unavailable:", asset, error);
+        fillIndexCard(key, {
+          price: null,
+          change: null
+        }, "Недоступно");
+      }
+    }));
+  }
+
+  async function loadWorldEconomy() {
     try {
-      newsItems = await D.getNews();
-      renderNews();
+      const data = await Data.getWorldEconomy();
+
+      const gdp = data.gdp?.value;
+      const population = data.population?.value;
+      const trade = data.trade?.value;
+      const inflation = data.inflation?.value;
+      const growth = data.growth?.value;
+
+      setText("world-gdp", gdp ? "$" + compact(gdp) : "—");
+      setText("world-population", population ? compact(population) : "—");
+      setText("world-trade", trade !== null && trade !== undefined
+        ? number(trade, 1) + "%"
+        : "—");
+      setText("world-inflation", inflation !== null && inflation !== undefined
+        ? number(inflation, 1) + "%"
+        : "—");
+      setText("world-growth", growth !== null && growth !== undefined
+        ? percent(growth)
+        : "—");
+
+      const years = [
+        data.gdp?.year,
+        data.population?.year,
+        data.inflation?.year
+      ].filter(Boolean);
+
+      setText(
+        "world-source",
+        years.length
+          ? `Источник: World Bank · годы данных: ${[...new Set(years)].join(", ")}`
+          : "Источник: World Bank · показатели могут иметь разные годы"
+      );
     } catch (error) {
-      console.error(error);
-      newsItems = [];
-      setHTML("news-list", '<div class="empty-row">News service is temporarily unavailable. Please refresh later.</div>');
-      setHTML("full-news-list", '<div class="empty-row">News service is temporarily unavailable. Please refresh later.</div>');
+      console.error("World economy error:", error);
+      setText("world-source", "Не удалось загрузить данные World Bank");
     }
   }
 
-  function renderNews() {
-    if (!newsItems.length) {
-      setHTML("news-list", '<div class="empty-row">No news articles were returned by the news source.</div>');
-      setHTML("full-news-list", '<div class="empty-row">No news articles were returned by the news source.</div>');
-      return;
-    }
+  async function loadTopCountries() {
+    const container = $("#top-countries");
+    if (!container) return;
 
-    const html = newsItems.map(item => `
-      <div class="news-item">
-        <a href="${safeText(item.url)}" target="_blank" rel="noopener noreferrer">${safeText(item.title)}</a>
-        <small>${safeText(item.domain)} · ${safeText(item.date || "Recent")}</small>
-      </div>
-    `);
+    container.innerHTML = '<div class="loading-row">Загрузка рейтинга...</div>';
 
-    setHTML("news-list", html.slice(0, 5).join(""));
-    setHTML("full-news-list", html.join(""));
-  }
-
-  async function loadCountries() {
     try {
-      countries = await D.getCountries();
-      populateCountrySelect();
-      renderCountriesTable(countries);
-      loadCountryProfile($("country-select")?.value || "USA");
+      const countries = await Data.getAllCountryGDP();
+
+      container.innerHTML = "";
+
+      countries.slice(0, 8).forEach((country, index) => {
+        const row = document.createElement("div");
+        row.className = "data-row";
+
+        const name = document.createElement("span");
+        name.className = "row-name";
+        name.textContent = `${index + 1}. ${country.name}`;
+
+        const value = document.createElement("span");
+        value.className = "row-value";
+        value.textContent = "$" + compact(country.value);
+
+        row.append(name, value);
+        container.appendChild(row);
+      });
     } catch (error) {
-      console.error(error);
-      setHTML("countries-table", '<tr><td colspan="5">Country directory unavailable. Reload to retry.</td></tr>');
+      console.error("GDP ranking error:", error);
+      container.innerHTML =
+        '<div class="loading-row">Рейтинг временно недоступен</div>';
     }
   }
 
-  function populateCountrySelect() {
-    const select = $("country-select");
-    if (!select) return;
-    const previous = select.value || "USA";
-    select.innerHTML = countries
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(c => `<option value="${safeText(c.code)}">${safeText(c.name)}</option>`)
-      .join("");
-    select.value = countries.some(c => c.code === previous) ? previous : "USA";
+  async function loadRegionalStatistics() {
+    const container = $("#region-list");
+    if (!container) return;
+
+    container.innerHTML = '<div class="loading-row">Загрузка регионов...</div>';
+
+    try {
+      const regions = await Promise.all(
+        Data.REGIONS.map(async region => {
+          const countries = await Data.getCountries(region.codes);
+
+          const values = countries
+            .map(country => country.gdp?.value)
+            .filter(value => Number.isFinite(value));
+
+          const total = values.reduce((sum, value) => sum + value, 0);
+
+          return {
+            name: region.name,
+            total,
+            count: values.length
+          };
+        })
+      );
+
+      container.innerHTML = "";
+
+      regions.forEach(region => {
+        const row = document.createElement("div");
+        row.className = "data-row";
+
+        const name = document.createElement("span");
+        name.className = "row-name";
+        name.textContent = region.name;
+
+        const value = document.createElement("span");
+        value.className = "row-value";
+        value.textContent = region.count
+          ? "$" + compact(region.total)
+          : "—";
+
+        row.append(name, value);
+        container.appendChild(row);
+      });
+    } catch (error) {
+      console.error("Regional data error:", error);
+      container.innerHTML =
+        '<div class="loading-row">Региональные данные недоступны</div>';
+    }
   }
 
-  function renderCountriesTable(rows) {
-    setHTML("countries-table", rows.map(c => `
-      <tr>
-        <td>${safeText(c.name)}</td>
-        <td>${safeText(c.region)}</td>
-        <td>${safeText(c.income)}</td>
-        <td>${safeText(c.capital)}</td>
-        <td><button class="table-action" data-country="${safeText(c.code)}">OPEN ↗</button></td>
-      </tr>
-    `).join("") || '<tr><td colspan="5">No countries found.</td></tr>');
+  async function loadCryptoPage() {
+    const grid = $("#crypto-grid");
+    const table = $("#crypto-table");
+
+    if (!grid || !table) return;
+
+    grid.innerHTML = '<div class="loading-row">Загрузка криптовалют...</div>';
+    table.innerHTML = '<tr><td colspan="4">Загрузка...</td></tr>';
+
+    try {
+      const coins = await Data.getCryptoMarkets();
+
+      grid.innerHTML = "";
+      table.innerHTML = "";
+
+      coins.forEach(coin => {
+        const card = document.createElement("article");
+        card.className = "asset-card";
+
+        const name = document.createElement("span");
+        name.textContent = `${coin.name} (${coin.symbol.toUpperCase()})`;
+
+        const price = document.createElement("strong");
+        price.textContent = money(coin.current_price, "USD", 2);
+
+        const change = document.createElement("small");
+        change.textContent = `24ч: ${percent(coin.price_change_percentage_24h)}`;
+        setSignedClass(change, coin.price_change_percentage_24h);
+
+        card.append(name, price, change);
+        grid.appendChild(card);
+
+        const row = document.createElement("tr");
+        [
+          `${coin.name} (${coin.symbol.toUpperCase()})`,
+          money(coin.current_price, "USD", 2),
+          percent(coin.price_change_percentage_24h),
+          "$" + compact(coin.market_cap)
+        ].forEach(value => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+
+        table.appendChild(row);
+      });
+    } catch (error) {
+      console.error("Crypto error:", error);
+      grid.innerHTML = '<div class="loading-row">Криптовалютные данные недоступны</div>';
+      table.innerHTML = '<tr><td colspan="4">Не удалось загрузить данные</td></tr>';
+    }
+  }
+
+  async function loadCommodityPage() {
+    const grid = $("#commodity-grid");
+    const table = $("#commodity-table");
+
+    if (!grid || !table) return;
+
+    const items = [
+      { key: "GOLD", name: "Gold", currency: "USD" },
+      { key: "OIL", name: "Crude Oil", currency: "USD" }
+    ];
+
+    grid.innerHTML = "";
+    table.innerHTML = "";
+
+    for (const item of items) {
+      try {
+        const result = await Data.getCandles(item.key, "7");
+        const candles = cleanCandles(result.candles);
+        const last = candles[candles.length - 1];
+
+        if (!last) throw new Error("Нет данных");
+
+        const card = document.createElement("article");
+        card.className = "asset-card";
+
+        const name = document.createElement("span");
+        name.textContent = item.name;
+
+        const price = document.createElement("strong");
+        price.textContent = money(last.close, item.currency, 2);
+
+        const source = document.createElement("small");
+        source.textContent = "Источник: " + result.source;
+
+        card.append(name, price, source);
+        grid.appendChild(card);
+
+        const row = document.createElement("tr");
+        [
+          item.name,
+          number(last.close),
+          item.currency,
+          result.source
+        ].forEach(value => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+
+        table.appendChild(row);
+      } catch (error) {
+        console.warn("Commodity unavailable:", item.key, error);
+
+        const card = document.createElement("article");
+        card.className = "asset-card";
+        card.innerHTML = `<span>${item.name}</span><strong>—</strong><small>Данные недоступны</small>`;
+        grid.appendChild(card);
+      }
+    }
+  }
+
+  async function loadCurrencyData() {
+    try {
+      const data = await Data.getLatestForex();
+      state.currencies = data;
+
+      const rates = data.rates || {};
+      const currencyCodes = ["USD", "GBP", "PLN", "CHF", "JPY", "CAD", "AUD"];
+
+      const container = $("#currency-list");
+      if (container) {
+        container.innerHTML = "";
+
+        currencyCodes.forEach(code => {
+          const row = document.createElement("div");
+          row.className = "data-row";
+
+          const name = document.createElement("span");
+          name.className = "row-name";
+          name.textContent = `EUR / ${code}`;
+
+          const value = document.createElement("span");
+          value.className = "row-value";
+          value.textContent = rates[code]
+            ? number(rates[code], 4)
+            : "—";
+
+          row.append(name, value);
+          container.appendChild(row);
+        });
+      }
+
+      const table = $("#fx-table");
+      if (table) {
+        table.innerHTML = "";
+
+        currencyCodes.forEach(code => {
+          const row = document.createElement("tr");
+
+          const first = document.createElement("td");
+          first.textContent = `EUR / ${code}`;
+
+          const second = document.createElement("td");
+          second.textContent = rates[code]
+            ? number(rates[code], 4)
+            : "—";
+
+          row.append(first, second);
+          table.appendChild(row);
+        });
+      }
+
+      setText("fx-source", `Frankfurter · дата курса: ${data.date || "—"}`);
+    } catch (error) {
+      console.error("Currency error:", error);
+      setText("fx-source", "Курсы валют временно недоступны");
+    }
+  }
+
+  async function runCurrencyConversion() {
+    const amount = $("#convert-amount")?.value;
+    const from = $("#convert-from")?.value;
+    const to = $("#convert-to")?.value;
+    const resultElement = $("#convert-result");
+
+    if (!resultElement) return;
+
+    resultElement.textContent = "Расчёт...";
+
+    try {
+      const result = await Data.convertCurrency(amount, from, to);
+
+      resultElement.textContent =
+        `${number(result.amount, 2)} ${from} = ` +
+        `${number(result.result, 2)} ${to}`;
+
+      setText(
+        "fx-source",
+        result.date
+          ? `Frankfurter · дата курса: ${result.date}`
+          : "Frankfurter"
+      );
+    } catch (error) {
+      resultElement.textContent = error.message || "Не удалось выполнить расчёт";
+    }
+  }
+
+  function initCurrencyConverter() {
+    $("#convert-button")?.addEventListener("click", runCurrencyConversion);
+
+    $("#swap-currencies")?.addEventListener("click", () => {
+      const from = $("#convert-from");
+      const to = $("#convert-to");
+
+      if (!from || !to) return;
+
+      const previous = from.value;
+      from.value = to.value;
+      to.value = previous;
+
+      runCurrencyConversion();
+    });
+
+    $("#convert-amount")?.addEventListener("keydown", event => {
+      if (event.key === "Enter") runCurrencyConversion();
+    });
   }
 
   async function loadCountryProfile(code) {
-    if (!code) return;
-    setText("country-name", COUNTRY_NAMES[code] || code);
-    setHTML("country-stats", '<div class="loading-row">Loading country statistics…</div>');
+    state.country = code;
+
+    const container = $("#country-stats");
+    if (!container) return;
+
+    container.innerHTML = '<div class="loading-row">Загрузка данных страны...</div>';
+
+    const select = $("#country-select");
+    if (select && select.value !== code) {
+      select.value = code;
+    }
+
+    setText("country-name", Data.COUNTRY_NAMES[code] || code);
 
     try {
-      const c = await D.getCountry(code);
-      setText("country-name", c.name);
+      const country = await Data.getCountry(code);
+
       const stats = [
-        ["GDP", c.gdp ? money(c.gdp.value) : "Unavailable"],
-        ["GDP PER CAPITA", c.gdpPerCapita ? money(c.gdpPerCapita.value) : "Unavailable"],
-        ["POPULATION", indicatorValue(c.population)],
-        ["GDP GROWTH", indicatorValue(c.growth, "%")],
-        ["INFLATION", indicatorValue(c.inflation, "%")],
-        ["TRADE / GDP", indicatorValue(c.trade, "%")],
-        ["UNEMPLOYMENT", indicatorValue(c.unemployment, "%")],
-        ["CAPITAL", c.capital]
+        ["ВВП", country.gdp?.value ? "$" + compact(country.gdp.value) : "—"],
+        ["Рост ВВП", country.growth?.value !== null && country.growth?.value !== undefined
+          ? percent(country.growth.value)
+          : "—"],
+        ["Инфляция", country.inflation?.value !== null && country.inflation?.value !== undefined
+          ? number(country.inflation.value, 2) + "%"
+          : "—"],
+        ["Население", country.population?.value
+          ? compact(country.population.value)
+          : "—"],
+        ["ВВП на душу населения", country.gdpPerCapita?.value
+          ? "$" + number(country.gdpPerCapita.value, 0)
+          : "—"],
+        ["Безработица", country.unemployment?.value !== null && country.unemployment?.value !== undefined
+          ? number(country.unemployment.value, 2) + "%"
+          : "—"]
       ];
 
-      setHTML("country-stats", stats.map(([label, value]) => `
-        <div class="country-stat"><span>${label}</span><strong>${safeText(value)}</strong></div>
-      `).join(""));
-      setText("country-source", "Source: World Bank · Values use latest available reporting years");
-      const select = $("country-select");
-      if (select) select.value = code;
+      container.innerHTML = "";
+
+      stats.forEach(([label, value]) => {
+        const item = document.createElement("div");
+        item.className = "country-stat";
+
+        const title = document.createElement("span");
+        title.textContent = label;
+
+        const numberElement = document.createElement("strong");
+        numberElement.textContent = value;
+
+        item.append(title, numberElement);
+        container.appendChild(item);
+      });
+
+      const years = [
+        country.gdp?.year,
+        country.growth?.year,
+        country.inflation?.year
+      ].filter(Boolean);
+
+      setText(
+        "country-source",
+        `World Bank · годы показателей: ${[...new Set(years)].join(", ") || "—"}`
+      );
     } catch (error) {
-      console.error(error);
-      setHTML("country-stats", '<div class="empty-row">Country statistics are unavailable at this time.</div>');
+      console.error("Country profile error:", error);
+      container.innerHTML =
+        '<div class="loading-row">Не удалось загрузить статистику этой страны</div>';
     }
   }
 
-  function initCountryControls() {
-    $("country-select")?.addEventListener("change", e => loadCountryProfile(e.target.value));
-
-    $("countries-table")?.addEventListener("click", e => {
-      const button = e.target.closest("[data-country]");
-      if (!button) return;
-      loadCountryProfile(button.dataset.country);
-      $("country-select").value = button.dataset.country;
+  function initCountrySelection() {
+    $("#country-select")?.addEventListener("change", event => {
+      loadCountryProfile(event.target.value);
     });
 
-    $("country-search")?.addEventListener("input", e => {
-      const q = e.target.value.trim().toLowerCase();
-      renderCountriesTable(countries.filter(c =>
-        c.name.toLowerCase().includes(q) ||
-        c.region.toLowerCase().includes(q) ||
-        c.capital.toLowerCase().includes(q)
-      ));
-    });
-
-    window.addEventListener("archive:country-selected", e => {
-      const code = e.detail?.code;
+    window.addEventListener("archive:country-selected", event => {
+      const code = event.detail?.code;
       if (!code) return;
-      showPage("countries");
-      if (countries.some(c => c.code === code)) {
+
+      const select = $("#country-select");
+      if (select && Array.from(select.options).some(option => option.value === code)) {
         loadCountryProfile(code);
+        setPage("countries");
       } else {
-        toast("Country profile is not available in the directory.");
+        showToast("Для этой страны пока нет профиля в списке");
       }
     });
   }
 
   async function loadEconomyPage() {
-    if (!$("economy-table")) return;
+    const table = $("#economy-table");
+    const regionsContainer = $("#economy-regions");
 
-    try {
-      const rows = await D.getCountryTableData();
-      setHTML("economy-table", rows.map(c => `
-        <tr>
-          <td>${safeText(c.name)}</td>
-          <td>${c.gdp ? money(c.gdp.value) : "Unavailable"}</td>
-          <td>${c.gdpPerCapita ? money(c.gdpPerCapita.value) : "Unavailable"}</td>
-          <td>${c.growth ? percent(c.growth.value) : "Unavailable"}</td>
-          <td>${c.inflation ? percent(c.inflation.value) : "Unavailable"}</td>
-          <td>${c.population ? compact(c.population.value) : "Unavailable"}</td>
-        </tr>
-      `).join(""));
-    } catch (error) {
-      console.error(error);
-      setHTML("economy-table", '<tr><td colspan="6">Economic data unavailable.</td></tr>');
+    const codes = [
+      "USA", "CHN", "JPN", "DEU", "IND",
+      "GBR", "FRA", "POL", "BRA", "CAN",
+      "ITA", "KOR", "AUS", "MEX", "ESP"
+    ];
+
+    if (table) {
+      table.innerHTML = '<tr><td colspan="5">Загрузка...</td></tr>';
     }
 
     try {
-      const regions = await D.getRegionalStatistics();
-      setHTML("economy-regions", regions.map(r => `
-        <div class="metric">
-          <span>${safeText(r.name.toUpperCase())}</span>
-          <strong>${r.gdp ? money(r.gdp.value) : "Unavailable"}</strong>
-          <small>${r.growth ? `Growth ${percent(r.growth.value)}` : "Growth unavailable"}</small>
-        </div>
-      `).join(""));
+      const countries = await Data.getCountries(codes);
+
+      if (table) {
+        table.innerHTML = "";
+
+        countries
+          .sort((a, b) => (b.gdp?.value || 0) - (a.gdp?.value || 0))
+          .forEach(country => {
+            const row = document.createElement("tr");
+
+            const values = [
+              country.name,
+              country.gdp?.value ? "$" + compact(country.gdp.value) : "—",
+              country.growth?.value !== null && country.growth?.value !== undefined
+                ? percent(country.growth.value)
+                : "—",
+              country.inflation?.value !== null && country.inflation?.value !== undefined
+                ? number(country.inflation.value, 2) + "%"
+                : "—",
+              country.population?.value
+                ? compact(country.population.value)
+                : "—"
+            ];
+
+            values.forEach(value => {
+              const cell = document.createElement("td");
+              cell.textContent = value;
+              row.appendChild(cell);
+            });
+
+            table.appendChild(row);
+          });
+      }
+
+      if (regionsContainer) {
+        regionsContainer.innerHTML = "";
+
+        for (const region of Data.REGIONS) {
+          const card = document.createElement("article");
+          card.className = "region-card";
+
+          const title = document.createElement("span");
+          title.textContent = region.name;
+
+          const value = document.createElement("strong");
+          value.textContent = `${region.codes.length} стран`;
+
+          const note = document.createElement("small");
+          note.textContent = "Страны региона в базе данных";
+
+          card.append(title, value, note);
+          regionsContainer.appendChild(card);
+        }
+      }
     } catch (error) {
-      setHTML("economy-regions", '<div class="empty-row">Regional data unavailable.</div>');
+      console.error("Economy page error:", error);
+
+      if (table) {
+        table.innerHTML = '<tr><td colspan="5">Данные временно недоступны</td></tr>';
+      }
     }
   }
 
   async function loadStocksPage() {
-    const indices = D.getIndices();
-    setHTML("exchange-directory", indices.map(item => `
-      <div class="index-card"><span>${safeText(item.name)}</span><strong>—</strong><small>${safeText(item.status)}</small></div>
-    `).join(""));
-    setHTML("indices-table", indices.map(item => `
-      <tr><td>${safeText(item.name)}</td><td>${safeText(item.market)}</td><td>${safeText(item.symbol)}</td><td>${safeText(item.status)}</td></tr>
-    `).join(""));
-  }
+    const directory = $("#exchange-directory");
+    const table = $("#indices-table");
 
-  async function loadCryptoPage() {
-    try {
-      const items = await D.getCryptoMarkets();
-      cryptoItems = items;
+    if (directory) {
+      directory.innerHTML = '<div class="loading-row">Загрузка биржевых индексов...</div>';
+    }
 
-      setHTML("crypto-grid", items.slice(0, 6).map(item => `
-        <div class="index-card">
-          <span>${safeText(item.symbol)} / USDT</span>
-          <strong>${money(item.price)}</strong>
-          <small>${percent(item.change)} · 24H CHANGE</small>
-        </div>
-      `).join(""));
+    if (table) {
+      table.innerHTML = '<tr><td colspan="4">Загрузка...</td></tr>';
+    }
 
-      setHTML("crypto-table", items.map(item => `
-        <tr>
-          <td>${safeText(item.symbol)}</td>
-          <td>${money(item.price)}</td>
-          <td>${percent(item.change)}</td>
-          <td>${money(item.high)}</td>
-          <td>${money(item.low)}</td>
-          <td>${money(item.volume)}</td>
-        </tr>
-      `).join(""));
-    } catch (error) {
-      console.error(error);
-      setHTML("crypto-grid", '<div class="empty-row">Crypto feed unavailable.</div>');
-      setHTML("crypto-table", '<tr><td colspan="6">Crypto market data unavailable. Try again later.</td></tr>');
+    const indexes = [
+      ["S&P 500", "SP500", "США"],
+      ["NASDAQ Composite", "NASDAQ", "США"],
+      ["Dow Jones", "DOW", "США"],
+      ["DAX", "DAX", "Германия"],
+      ["FTSE 100", "FTSE", "Великобритания"],
+      ["CAC 40", "CAC", "Франция"]
+    ];
+
+    const results = await Promise.all(indexes.map(async item => {
+      try {
+        const result = await getIndexData(item[1]);
+        return { name: item[0], asset: item[1], market: item[2], ...result };
+      } catch {
+        return {
+          name: item[0],
+          asset: item[1],
+          market: item[2],
+          price: null,
+          change: null,
+          source: "Недоступно"
+        };
+      }
+    }));
+
+    if (directory) {
+      directory.innerHTML = "";
+
+      results.forEach(item => {
+        const row = document.createElement("div");
+        row.className = "data-row";
+
+        const name = document.createElement("span");
+        name.className = "row-name";
+        name.textContent = `${item.name} · ${item.market}`;
+
+        const value = document.createElement("span");
+        value.className = "row-value";
+        value.textContent = item.price === null
+          ? "—"
+          : number(item.price);
+
+        row.append(name, value);
+        directory.appendChild(row);
+      });
+    }
+
+    if (table) {
+      table.innerHTML = "";
+
+      results.forEach(item => {
+        const row = document.createElement("tr");
+
+        [
+          item.name,
+          item.price === null ? "—" : number(item.price),
+          item.change === null ? "—" : percent(item.change),
+          item.market
+        ].forEach(value => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+
+        table.appendChild(row);
+      });
     }
   }
 
-  async function loadCommoditiesPage() {
-    const items = D.getCommodities();
-
-    setHTML("commodity-grid", items.map(item => `
-      <div class="index-card"><span>${safeText(item.name)}</span><strong>—</strong><small>${safeText(item.status)}</small></div>
-    `).join(""));
-
-    setHTML("commodity-table", items.map(item => `
-      <tr><td>${safeText(item.name)}</td><td>${safeText(item.symbol)}</td><td>—</td><td>${safeText(item.status)}</td></tr>
-    `).join(""));
-
-    setText("top-gold", "—");
-  }
-
-  async function loadCurrenciesPage() {
-    const from = $("convert-from");
-    const to = $("convert-to");
-    if (!from || !to) return;
-
-    if (!from.options.length) {
-      const codes = D.CURRENCIES || ["USD", "EUR", "GBP", "JPY", "CHF", "PLN"];
-      from.innerHTML = codes.map(x => `<option value="${x}">${x}</option>`).join("");
-      to.innerHTML = codes.map(x => `<option value="${x}">${x}</option>`).join("");
-      from.value = "USD";
-      to.value = "EUR";
-    }
+  async function loadNews() {
+    const smallList = $("#news-list");
+    const fullList = $("#full-news-list");
 
     try {
-      const data = await D.getCurrencies("USD");
-      currencyData = data;
-      const rows = Object.entries(data.rates).sort((a, b) => a[0].localeCompare(b[0]));
-      setHTML("fx-table", rows.map(([code, rate]) => `
-        <tr><td>${code}</td><td>${Number(rate).toFixed(5)}</td><td>1 USD</td><td>${safeText(data.date || "Latest reference")}</td></tr>
-      `).join(""));
-      setText("fx-source", `Source: Frankfurter · Reference rate date: ${data.date || "not supplied"}`);
-    } catch (error) {
-      console.error(error);
-      setHTML("fx-table", '<tr><td colspan="4">Exchange rates unavailable.</td></tr>');
-      setText("fx-source", "Currency data source is temporarily unavailable.");
-    }
-  }
+      const news = await Data.getNews();
 
-  async function convert() {
-    try {
-      const amount = Number($("convert-amount")?.value);
-      const from = $("convert-from")?.value;
-      const to = $("convert-to")?.value;
+      function render(target, items) {
+        if (!target) return;
 
-      if (!from || !to || !Number.isFinite(amount) || amount < 0) {
-        throw new Error("Enter a valid amount and currencies.");
+        target.innerHTML = "";
+
+        if (!items.length) {
+          target.innerHTML = '<div class="loading-row">Новости пока не найдены</div>';
+          return;
+        }
+
+        items.forEach(item => {
+          const link = document.createElement("a");
+          link.className = "news-item";
+          link.href = item.url || "#";
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+
+          const title = document.createElement("span");
+          title.textContent = item.title;
+
+          const meta = document.createElement("small");
+          meta.textContent = item.source;
+
+          link.append(title, meta);
+          target.appendChild(link);
+        });
       }
 
-      const result = await D.convertCurrency(amount, from, to);
-      setText("convert-result",
-        `${amount.toLocaleString()} ${from} = ${result.result.toLocaleString("en-US", { maximumFractionDigits: 4 })} ${to}`
-      );
-      setText("fx-source", `Rate: 1 ${from} = ${result.rate} ${to} · ${result.date || "Reference rate"}`);
+      render(smallList, news.slice(0, 5));
+      render(fullList, news);
     } catch (error) {
-      toast(error.message || "Currency conversion failed.");
+      console.error("News error:", error);
+
+      const message =
+        '<div class="loading-row">Новости временно недоступны</div>';
+
+      if (smallList) smallList.innerHTML = message;
+      if (fullList) fullList.innerHTML = message;
     }
   }
 
-  function initCurrencyControls() {
-    $("convert-button")?.addEventListener("click", convert);
-    $("swap-currencies")?.addEventListener("click", () => {
-      const from = $("convert-from");
-      const to = $("convert-to");
-      if (!from || !to) return;
-      const old = from.value;
-      from.value = to.value;
-      to.value = old;
-      convert();
-    });
+  async function loadTopQuotes() {
+    const tasks = [
+      ["BTC", "top-btc", "top-btc-change"],
+      ["ETH", "top-eth", "top-eth-change"],
+      ["SP500", "top-sp", "top-sp-change"],
+      ["GOLD", "top-gold", "top-gold-change"],
+      ["OIL", "top-oil", "top-oil-change"]
+    ];
+
+    await Promise.all(tasks.map(async ([asset, priceId, changeId]) => {
+      try {
+        const result = await Data.getCandles(asset, "7");
+        const candles = cleanCandles(result.candles);
+
+        if (!candles.length) throw new Error("Нет данных");
+
+        const last = candles[candles.length - 1];
+        const previous = candles.length > 1
+          ? candles[candles.length - 2].close
+          : last.open;
+
+        const change = previous
+          ? ((last.close - previous) / previous) * 100
+          : null;
+
+        setText(
+          priceId,
+          asset === "BTC" || asset === "ETH"
+            ? money(last.close, "USD", 0)
+            : number(last.close, 2)
+        );
+
+        setText(changeId, change === null ? "—" : percent(change));
+        setSignedClass(document.getElementById(changeId), change);
+      } catch (error) {
+        setText(priceId, "—");
+        setText(changeId, "Нет данных");
+      }
+    }));
   }
 
-  async function loadAnalyticsPage() {
-    try {
-      const data = await D.getWorldEconomy();
-      const cards = [
-        ["GLOBAL GDP", data.gdp, "Current US dollars"],
-        ["WORLD POPULATION", data.population, "Total population"],
-        ["GDP GROWTH", data.growth, "Annual percentage"],
-        ["INFLATION", data.inflation, "Consumer prices"],
-        ["TRADE", data.trade, "Trade as percentage of GDP"],
-        ["GDP PER CAPITA", data.gdpPerCapita, "Current US dollars"]
-      ];
+  function initTicker() {
+    const ticker = $("#ticker-track");
+    if (!ticker) return;
 
-      setHTML("analytics-grid", cards.map(([name, item, description]) => `
-        <div class="analytics-card">
-          <h3>${name}</h3>
-          <p>${item ? safeText(compact(item.value)) : "Unavailable"}</p>
-          <p>${description}</p>
-          <p>Observation year: ${item?.year || "Not available"}</p>
-        </div>
-      `).join(""));
-    } catch (error) {
-      console.error(error);
-      setHTML("analytics-grid", '<div class="empty-row">Analytics data unavailable.</div>');
-    }
+    ticker.innerHTML = [
+      "THE MONETARY ARCHIVE",
+      "GLOBAL MARKETS",
+      "WORLD ECONOMY",
+      "FINANCIAL INTELLIGENCE",
+      "MARKET DATA"
+    ].map(text => `<span>${text}</span>`).join("");
   }
 
-  async function loadNewsPage() {
-    if (!newsItems.length) await loadNews();
-    else renderNews();
-  }
+  function initRefresh() {
+    $("#refresh-button")?.addEventListener("click", async () => {
+      if (state.busy) return;
 
-  function initGlobeSelection() {
-    window.addEventListener("archive:globe-ready", event => {
-      countries = event.detail.countries || countries;
-      populateCountrySelect();
+      state.busy = true;
+      showToast("Обновление данных...");
+
+      await refreshAll();
+
+      state.busy = false;
+      showToast("Обновление завершено");
     });
   }
 
   async function refreshAll() {
-    setText("last-updated", "Refreshing…");
-
     await Promise.allSettled([
       loadWorldEconomy(),
-      loadGDP(),
-      loadRegional(),
-      loadCurrenciesMini(),
-      loadCryptoMini(),
-      loadNews()
+      loadTopCountries(),
+      loadRegionalStatistics(),
+      loadIndexCards(),
+      loadCryptoPage(),
+      loadCommodityPage(),
+      loadCurrencyData(),
+      loadNews(),
+      loadTopQuotes()
     ]);
 
-    setText("last-updated", "Last update: " + new Date().toLocaleTimeString());
+    setText(
+      "last-updated",
+      "Обновлено: " + new Date().toLocaleTimeString("ru-RU")
+    );
   }
 
   function init() {
     initNavigation();
     initClock();
     initChartControls();
-    initCountryControls();
-    initCurrencyControls();
-    initGlobeSelection();
+    initExpandableStatistics();
+    initCountrySelection();
+    initCurrencyConverter();
+    initTicker();
+    initRefresh();
 
-    $("refresh-news")?.addEventListener("click", () => {
-      newsItems = [];
-      loadNews();
-    });
+    createChart("market-chart");
+    createChart("stocks-chart");
+
+    loadAssetChart(state.asset, state.period);
+    loadCountryProfile(state.country);
+    loadEconomyPage();
+    loadStocksPage();
 
     refreshAll();
-    loadChart();
 
+    // Обновление основных данных раз в 5 минут.
     setInterval(() => {
-      loadCryptoMini();
-      loadWorldEconomy();
-      setText("last-updated", "Last update: " + new Date().toLocaleTimeString());
+      refreshAll();
     }, 5 * 60 * 1000);
-
-    setInterval(loadNews, 15 * 60 * 1000);
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
 })();
