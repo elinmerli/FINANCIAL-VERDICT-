@@ -1,7 +1,11 @@
+
 "use strict";
 
 window.MA_CONFIG = {
   refreshCrypto: 15000,
+  refreshOverview: 30000,
+  candleLimit: 300,
+  orderBookLimit: 12,
 
   binanceBases: [
     "https://data-api.binance.vision/api/v3",
@@ -15,94 +19,98 @@ window.MA_CONFIG = {
   defaultSymbol: "BTCUSDT",
   defaultInterval: "1d",
 
-  intervals: {
-    "1m": "1m",
-    "5m": "5m",
-    "15m": "15m",
-    "1h": "1h",
-    "4h": "4h",
-    "1d": "1d",
-    "1w": "1w"
-  },
+  intervals: [
+    { value: "1m", label: "1m" },
+    { value: "5m", label: "5m" },
+    { value: "15m", label: "15m" },
+    { value: "1h", label: "1H" },
+    { value: "4h", label: "4H" },
+    { value: "1d", label: "1D" },
+    { value: "1w", label: "1W" }
+  ],
 
   categories: {
     crypto: {
-      title: "CRYPTOCURRENCY",
-      quoteCurrency: "USDT",
+      label: "CRYPTOCURRENCY",
+      source: "Binance Public API",
       instruments: [
-        { symbol: "BTCUSDT", name: "Bitcoin", tv: "BINANCE:BTCUSDT" },
-        { symbol: "ETHUSDT", name: "Ethereum", tv: "BINANCE:ETHUSDT" },
-        { symbol: "BNBUSDT", name: "BNB", tv: "BINANCE:BNBUSDT" },
-        { symbol: "SOLUSDT", name: "Solana", tv: "BINANCE:SOLUSDT" },
-        { symbol: "XRPUSDT", name: "XRP", tv: "BINANCE:XRPUSDT" },
-        { symbol: "ADAUSDT", name: "Cardano", tv: "BINANCE:ADAUSDT" },
-        { symbol: "DOGEUSDT", name: "Dogecoin", tv: "BINANCE:DOGEUSDT" },
-        { symbol: "AVAXUSDT", name: "Avalanche", tv: "BINANCE:AVAXUSDT" },
-        { symbol: "LINKUSDT", name: "Chainlink", tv: "BINANCE:LINKUSDT" },
-        { symbol: "DOTUSDT", name: "Polkadot", tv: "BINANCE:DOTUSDT" },
-        { symbol: "LTCUSDT", name: "Litecoin", tv: "BINANCE:LTCUSDT" }
+        { symbol: "BTCUSDT", name: "Bitcoin", ticker: "BTC/USDT", base: "BTC", quote: "USDT" },
+        { symbol: "ETHUSDT", name: "Ethereum", ticker: "ETH/USDT", base: "ETH", quote: "USDT" },
+        { symbol: "BNBUSDT", name: "BNB", ticker: "BNB/USDT", base: "BNB", quote: "USDT" },
+        { symbol: "SOLUSDT", name: "Solana", ticker: "SOL/USDT", base: "SOL", quote: "USDT" },
+        { symbol: "XRPUSDT", name: "XRP", ticker: "XRP/USDT", base: "XRP", quote: "USDT" },
+        { symbol: "ADAUSDT", name: "Cardano", ticker: "ADA/USDT", base: "ADA", quote: "USDT" },
+        { symbol: "DOGEUSDT", name: "Dogecoin", ticker: "DOGE/USDT", base: "DOGE", quote: "USDT" },
+        { symbol: "AVAXUSDT", name: "Avalanche", ticker: "AVAX/USDT", base: "AVAX", quote: "USDT" },
+        { symbol: "LINKUSDT", name: "Chainlink", ticker: "LINK/USDT", base: "LINK", quote: "USDT" },
+        { symbol: "DOTUSDT", name: "Polkadot", ticker: "DOT/USDT", base: "DOT", quote: "USDT" },
+        { symbol: "LTCUSDT", name: "Litecoin", ticker: "LTC/USDT", base: "LTC", quote: "USDT" }
       ]
     },
 
     stocks: {
-      title: "EQUITIES",
+      label: "STOCKS",
+      source: "TradingView",
       instruments: [
-        { symbol: "AAPL", name: "Apple", tv: "NASDAQ:AAPL" },
-        { symbol: "MSFT", name: "Microsoft", tv: "NASDAQ:MSFT" },
-        { symbol: "NVDA", name: "NVIDIA", tv: "NASDAQ:NVDA" },
-        { symbol: "GOOGL", name: "Alphabet", tv: "NASDAQ:GOOGL" },
-        { symbol: "AMZN", name: "Amazon", tv: "NASDAQ:AMZN" },
-        { symbol: "META", name: "Meta Platforms", tv: "NASDAQ:META" },
-        { symbol: "TSLA", name: "Tesla", tv: "NASDAQ:TSLA" },
-        { symbol: "JPM", name: "JPMorgan Chase", tv: "NYSE:JPM" },
-        { symbol: "V", name: "Visa", tv: "NYSE:V" }
+        { symbol: "NASDAQ:AAPL", name: "Apple", ticker: "AAPL" },
+        { symbol: "NASDAQ:MSFT", name: "Microsoft", ticker: "MSFT" },
+        { symbol: "NASDAQ:NVDA", name: "NVIDIA", ticker: "NVDA" },
+        { symbol: "NASDAQ:GOOGL", name: "Alphabet", ticker: "GOOGL" },
+        { symbol: "NASDAQ:AMZN", name: "Amazon", ticker: "AMZN" },
+        { symbol: "NASDAQ:META", name: "Meta Platforms", ticker: "META" },
+        { symbol: "NASDAQ:TSLA", name: "Tesla", ticker: "TSLA" },
+        { symbol: "NYSE:JPM", name: "JPMorgan Chase", ticker: "JPM" },
+        { symbol: "NYSE:V", name: "Visa", ticker: "V" }
       ]
     },
 
     indices: {
-      title: "GLOBAL INDICES",
+      label: "MARKET INDEX",
+      source: "TradingView",
       instruments: [
-        { symbol: "SPX", name: "S&P 500", tv: "SP:SPX" },
-        { symbol: "NDX", name: "Nasdaq 100", tv: "NASDAQ:NDX" },
-        { symbol: "DJI", name: "Dow Jones", tv: "DJ:DJI" },
-        { symbol: "DAX", name: "DAX", tv: "XETR:DAX" },
-        { symbol: "FTSE", name: "FTSE 100", tv: "TVC:UKX" },
-        { symbol: "NIKKEI", name: "Nikkei 225", tv: "TVC:NI225" }
+        { symbol: "SP:SPX", name: "S&P 500", ticker: "SPX" },
+        { symbol: "NASDAQ:NDX", name: "NASDAQ 100", ticker: "NDX" },
+        { symbol: "DJ:DJI", name: "Dow Jones", ticker: "DJI" },
+        { symbol: "XETR:DAX", name: "DAX", ticker: "DAX" },
+        { symbol: "TVC:UKX", name: "FTSE 100", ticker: "FTSE" },
+        { symbol: "TVC:NI225", name: "Nikkei 225", ticker: "NIKKEI" }
       ]
     },
 
     forex: {
-      title: "FOREIGN EXCHANGE",
+      label: "FOREIGN EXCHANGE",
+      source: "TradingView",
       instruments: [
-        { symbol: "EURUSD", name: "EUR / USD", tv: "FX:EURUSD" },
-        { symbol: "GBPUSD", name: "GBP / USD", tv: "FX:GBPUSD" },
-        { symbol: "USDJPY", name: "USD / JPY", tv: "FX:USDJPY" },
-        { symbol: "USDCHF", name: "USD / CHF", tv: "FX:USDCHF" },
-        { symbol: "AUDUSD", name: "AUD / USD", tv: "FX:AUDUSD" },
-        { symbol: "USDCAD", name: "USD / CAD", tv: "FX:USDCAD" }
+        { symbol: "FX:EURUSD", name: "Euro / US Dollar", ticker: "EUR/USD" },
+        { symbol: "FX:GBPUSD", name: "British Pound / US Dollar", ticker: "GBP/USD" },
+        { symbol: "FX:USDJPY", name: "US Dollar / Japanese Yen", ticker: "USD/JPY" },
+        { symbol: "FX:USDCHF", name: "US Dollar / Swiss Franc", ticker: "USD/CHF" },
+        { symbol: "FX:AUDUSD", name: "Australian Dollar / US Dollar", ticker: "AUD/USD" },
+        { symbol: "FX:USDCAD", name: "US Dollar / Canadian Dollar", ticker: "USD/CAD" }
       ]
     },
 
     commodities: {
-      title: "COMMODITIES",
+      label: "COMMODITIES",
+      source: "TradingView",
       instruments: [
-        { symbol: "GOLD", name: "Gold", tv: "TVC:GOLD" },
-        { symbol: "SILVER", name: "Silver", tv: "TVC:SILVER" },
-        { symbol: "WTI", name: "Crude Oil WTI", tv: "TVC:USOIL" },
-        { symbol: "BRENT", name: "Brent Crude", tv: "TVC:UKOIL" },
-        { symbol: "NATGAS", name: "Natural Gas", tv: "NYMEX:NG1!" },
-        { symbol: "COPPER", name: "Copper", tv: "COMEX:HG1!" }
+        { symbol: "TVC:GOLD", name: "Gold", ticker: "GOLD" },
+        { symbol: "TVC:SILVER", name: "Silver", ticker: "SILVER" },
+        { symbol: "NYMEX:CL1!", name: "WTI Crude Oil", ticker: "WTI" },
+        { symbol: "NYMEX:NG1!", name: "Natural Gas", ticker: "NATGAS" },
+        { symbol: "COMEX:HG1!", name: "Copper", ticker: "COPPER" }
       ]
     },
 
     bonds: {
-      title: "GOVERNMENT BONDS",
+      label: "GOVERNMENT BONDS",
+      source: "TradingView",
       instruments: [
-        { symbol: "US10Y", name: "US 10 Year Yield", tv: "TVC:US10Y" },
-        { symbol: "US02Y", name: "US 2 Year Yield", tv: "TVC:US02Y" },
-        { symbol: "US30Y", name: "US 30 Year Yield", tv: "TVC:US30Y" },
-        { symbol: "DE10Y", name: "Germany 10 Year Yield", tv: "TVC:DE10Y" },
-        { symbol: "GB10Y", name: "UK 10 Year Yield", tv: "TVC:GB10Y" }
+        { symbol: "TVC:US10Y", name: "US 10 Year Yield", ticker: "US10Y" },
+        { symbol: "TVC:US02Y", name: "US 2 Year Yield", ticker: "US02Y" },
+        { symbol: "TVC:US30Y", name: "US 30 Year Yield", ticker: "US30Y" },
+        { symbol: "TVC:DE10Y", name: "Germany 10 Year Yield", ticker: "DE10Y" },
+        { symbol: "TVC:GB10Y", name: "UK 10 Year Yield", ticker: "GB10Y" }
       ]
     }
   }
